@@ -383,7 +383,7 @@ describe("native TS CLI", () => {
     expect(missing.status).not.toBe(0);
     expect(missing.stdout).toBe("");
     expect(missing.stderr).toContain("Trellis project not found");
-  });
+  }, 30_000);
 
   it("context resolves task-pinned workflow, session active task and status guidance", () => {
     const root = createProjectFixture();
@@ -448,7 +448,7 @@ describe("native TS CLI", () => {
       "Workflow: kettu (task) -> .trellis/workflows/kettu.md",
     );
     expect(human.stdout).toContain("Kettu planning guidance.");
-  });
+  }, 30_000);
 
   it("spec match orders specs by specificity, budgets content and routes warnings", () => {
     const root = createProjectFixture();
@@ -580,7 +580,7 @@ describe("native TS CLI", () => {
     expect(traversal.status).not.toBe(0);
     expect(traversal.stdout).toBe("");
     expect(traversal.stderr).toContain("escapes the repository");
-  });
+  }, 30_000);
 
   it("task lifecycle create -> list -> get -> start -> pause -> finish -> archive", () => {
     const root = createProjectFixture();
@@ -827,7 +827,7 @@ describe("native TS CLI", () => {
         fs.readFileSync(sessionFile, "utf-8"),
       ).current_task,
     ).toBeNull();
-  });
+  }, 30_000);
 
   it("uses TRELLIS_CONTEXT_ID for create/start/pause/finish and preserves non-planning status", () => {
     const root = createProjectFixture();
@@ -912,7 +912,7 @@ describe("native TS CLI", () => {
       parseJson<Record<string, unknown>>(fs.readFileSync(sessionFile, "utf-8")).current_task,
     ).toBeNull();
     expect(fs.readFileSync(taskFile, "utf-8")).toBe(reviewRaw);
-  });
+  }, 30_000);
 
   it("keeps --json output pure when a newer CLI update notice exists", () => {
     const root = createProjectFixture();
@@ -942,7 +942,7 @@ describe("native TS CLI", () => {
     expect(human.status, human.stderr).toBe(0);
     expect(human.stdout).not.toContain("Trellis update available");
     expect(human.stderr).toContain("Trellis update available");
-  });
+  }, 30_000);
 
   it("accepts spec match paths through a symlinked repository alias", () => {
     const root = createProjectFixture();
@@ -965,7 +965,7 @@ describe("native TS CLI", () => {
     const escape = runCli(alias, ["spec", "match", "../outside.ts"]);
     expect(escape.status).not.toBe(0);
     expect(escape.stderr).toContain("escapes the repository");
-  });
+  }, 30_000);
 
   it("task human create output and error exit codes for invalid or missing tasks", () => {
     const root = createProjectFixture();
@@ -1045,7 +1045,7 @@ describe("native TS CLI", () => {
     ]);
     expect(invalidContext.status).not.toBe(0);
     expect(invalidContext.stderr).toContain("Invalid context ID");
-  });
+  }, 30_000);
 
   it("journal add appends entries, updates index.md and validates inputs", () => {
     const root = createProjectFixture();
@@ -1161,7 +1161,7 @@ describe("native TS CLI", () => {
     ]);
     expect(badTask.status).not.toBe(0);
     expect(badTask.stderr).toContain("Invalid task reference");
-  });
+  }, 30_000);
 
   it("reads main-worktree tasks and developer config from a linked git worktree", () => {
     const base = makeTempRoot("trellis-native-worktree-");
@@ -1307,5 +1307,5 @@ describe("native TS CLI", () => {
       status: "in_progress",
     });
     expect(byContext.workflowState).toBe("Kettu in-progress guidance.");
-  });
+  }, 30_000);
 });

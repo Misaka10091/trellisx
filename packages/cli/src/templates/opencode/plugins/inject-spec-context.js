@@ -10,9 +10,7 @@
 import { execFileSync } from "child_process";
 import { existsSync } from "fs";
 import { join } from "path";
-import { debugLog } from "../lib/trellis-context.js";
-
-const PYTHON_CMD = process.platform === "win32" ? "python" : "python3";
+import { debugLog, resolvePythonCmd } from "../lib/trellis-context.js";
 
 function runSpecHook(directory, payload) {
   const hookPath = join(
@@ -23,8 +21,14 @@ function runSpecHook(directory, payload) {
   );
   if (!existsSync(hookPath)) return null;
 
+  const python = resolvePythonCmd(directory);
+  if (!python) {
+    debugLog("spec", "Spec hook failed open: no supported Python >= 3.9 found");
+    return null;
+  }
+
   try {
-    const stdout = execFileSync(PYTHON_CMD, [hookPath], {
+    const stdout = execFileSync(python.cmd, [...python.prefixArgs, hookPath], {
       cwd: directory,
       encoding: "utf-8",
       input: JSON.stringify(payload),

@@ -135,10 +135,12 @@ describe("trellis template constants", () => {
     const repoRoot = fs.existsSync(path.join(process.cwd(), "marketplace"))
       ? process.cwd()
       : path.resolve(process.cwd(), "../..");
-    const marketplaceNative = fs.readFileSync(
-      path.join(repoRoot, "marketplace/workflows/native/workflow.md"),
-      "utf-8",
-    );
+    const marketplaceNative = fs
+      .readFileSync(
+        path.join(repoRoot, "marketplace/workflows/native/workflow.md"),
+        "utf-8",
+      )
+      .replace(/\r\n/g, "\n");
     expect(marketplaceNative).toBe(workflowMdTemplate);
   });
 

@@ -1,11 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+} from "node:fs";
 import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, delimiter, dirname, extname, join } from "node:path";
 import vm from "node:vm";
 import ts from "typescript";
+import { findPython } from "../utils/python.js";
 import { collectPiTemplates } from "../../src/configurators/pi.js";
 import {
   getAllAgents,
@@ -94,6 +106,11 @@ interface PiExtensionInternals {
     key?: string | null,
     parentSessionId?: string | null,
   ) => NodeJS.ProcessEnv;
+  runContextScriptForTest: (
+    root: string,
+    key: string | null,
+    args: string[],
+  ) => string;
 }
 
 type MaxThinkingInternals = Pick<
@@ -105,6 +122,7 @@ function evaluateExtension<T>(
   source: string,
   cwd: string,
   env: NodeJS.ProcessEnv,
+  useMutableEnv = false,
 ): T {
   const compiled = ts.transpileModule(source, {
     compilerOptions: {
@@ -116,7 +134,7 @@ function evaluateExtension<T>(
   const require = createRequire(import.meta.url);
   const moduleObject: { exports: Record<string, unknown> } = { exports: {} };
   const sandboxProcess = Object.create(process) as NodeJS.Process;
-  const sandboxEnv = { ...process.env, ...env };
+  const sandboxEnv = useMutableEnv ? env : { ...process.env, ...env };
   delete sandboxEnv.TRELLIS_SUBAGENT_CHILD;
   Object.defineProperty(sandboxProcess, "cwd", { value: () => cwd });
   Object.defineProperty(sandboxProcess, "env", { value: sandboxEnv });
@@ -135,6 +153,7 @@ function evaluateExtension<T>(
 function loadExtensionInternals(
   cwd = process.cwd(),
   env: NodeJS.ProcessEnv = {},
+  useMutableEnv = false,
 ): PiExtensionInternals {
   const source = `${getExtensionTemplate()}
 
@@ -157,9 +176,10 @@ export {
   currentSessionId,
   parentSessionIdForChild,
   buildChildEnv,
+  runContextScript as runContextScriptForTest,
 };
 `;
-  return evaluateExtension<PiExtensionInternals>(source, cwd, env);
+  return evaluateExtension<PiExtensionInternals>(source, cwd, env, useMutableEnv);
 }
 
 function loadMaxThinkingInternals(
@@ -1662,5 +1682,138 @@ describe("pi extension: context injection limits (issue #441)", () => {
         `[Trellis: truncated at 20 bytes — read ${relTaskDir}/prd.md for the full content]`,
       );
     });
+  });
+
+  it("recovers after a failed Python probe and re-probes when TRELLIS_PYTHON_CMD changes", () => {
+    const pyCmd = findPython();
+    expect(pyCmd).toBeTruthy();
+    const realPythonExe = execFileSync(
+      pyCmd as string,
+      ["-c", "import sys; print(sys.executable)"],
+      { encoding: "utf-8" },
+    ).trim();
+    const quotedExe = realPythonExe.includes(" ")
+      ? `"${realPythonExe}"`
+      : realPythonExe;
+
+    const root = mkdtempSync(join(tmpdir(), "trellis-pi-pyprobe-"));
+    const aliasDir = join(root, "py-alias");
+    const aliasExe = join(aliasDir, basename(realPythonExe));
+    const decoyMarker = join(root, "decoy-ran.marker");
+    let decoyName = "decoy-python";
+    let decoyPath = join(root, decoyName);
+    try {
+      mkdirSync(join(root, ".trellis", "scripts"), { recursive: true });
+      if (process.platform === "win32") {
+        // Prefer standalone py.exe launcher (must keep filename py.exe); fall
+        // back to copying realPythonExe with its runtime DLLs when py.exe is absent.
+        const wherePy = spawnSync("where.exe", ["py"], {
+          encoding: "utf-8",
+          windowsHide: true,
+        });
+        const launcher =
+          wherePy.status === 0
+            ? (wherePy.stdout ?? "")
+                .split(/\r?\n/)
+                .map((line) => line.trim())
+                .find((candidate) => candidate && existsSync(candidate))
+            : undefined;
+        if (launcher) {
+          decoyName = "py";
+          decoyPath = join(root, "py.exe");
+          copyFileSync(launcher, decoyPath);
+        } else {
+          const pyFileName = basename(realPythonExe);
+          const pyDir = dirname(realPythonExe);
+          decoyName = basename(realPythonExe, extname(realPythonExe));
+          decoyPath = join(root, pyFileName);
+          copyFileSync(realPythonExe, decoyPath);
+          for (const entry of readdirSync(pyDir)) {
+            if (/^(python|vcruntime).*\.dll$/i.test(entry)) {
+              copyFileSync(join(pyDir, entry), join(root, entry));
+            }
+          }
+        }
+      } else {
+        // Use shell built-in redirection so the marker is written even with no
+        // /usr/bin on PATH (e.g. PATH=":.").
+        writeFileSync(
+          decoyPath,
+          `#!/bin/sh\nprintf 'ran\\n' > ${JSON.stringify(decoyMarker)}\nexec ${JSON.stringify(realPythonExe)} "$@"\n`,
+          "utf-8",
+        );
+        chmodSync(decoyPath, 0o755);
+      }
+      const decoyProbe = spawnSync(
+        decoyPath,
+        ["-c", "import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)"],
+        { stdio: "ignore", timeout: 3000, windowsHide: true },
+      );
+      expect(decoyProbe.status, "decoy executable must be runnable itself").toBe(0);
+      if (existsSync(decoyMarker)) unlinkSync(decoyMarker);
+
+      writeFileSync(
+        join(root, ".trellis", "scripts", "get_context.py"),
+        "import sys\nprint(f'OPT={sys.flags.optimize}')\n",
+        "utf-8",
+      );
+
+      const sandboxEnv: NodeJS.ProcessEnv = {
+        ...process.env,
+        PATH: `${delimiter}.`,
+        Path: `${delimiter}.`,
+      };
+      delete sandboxEnv.TRELLIS_PYTHON_CMD;
+      delete sandboxEnv.PYTHONOPTIMIZE;
+
+      const { runContextScriptForTest } = loadExtensionInternals(
+        root,
+        sandboxEnv,
+        true,
+      );
+
+      // 1. Bare override must not execute a runnable same-named decoy in cwd,
+      //    even when PATH contains empty or relative "." entries.
+      sandboxEnv.TRELLIS_PYTHON_CMD = decoyName;
+      expect(runContextScriptForTest(root, null, [])).toBe("");
+      if (process.platform !== "win32") {
+        expect(existsSync(decoyMarker)).toBe(false);
+      }
+
+      // 2. Failure must not be cached even when the cache key stays identical.
+      sandboxEnv.PATH = "";
+      sandboxEnv.Path = "";
+      sandboxEnv.TRELLIS_PYTHON_CMD = aliasExe;
+      expect(runContextScriptForTest(root, null, [])).toBe("");
+
+      // Make the exact same path exist without changing env vars or cwd.
+      symlinkSync(
+        dirname(realPythonExe),
+        aliasDir,
+        process.platform === "win32" ? "junction" : "dir",
+      );
+      expect(runContextScriptForTest(root, null, [])).toBe("OPT=0");
+
+      // 3. Explicit relative path containing "/" resolves against cwd.
+      sandboxEnv.TRELLIS_PYTHON_CMD = `./py-alias/${basename(realPythonExe)}`;
+      expect(runContextScriptForTest(root, null, [])).toBe("OPT=0");
+
+      // 4. Switching TRELLIS_PYTHON_CMD invalidates the cached interpreter and
+      //    passes the version check even under -O (no assert bypass).
+      sandboxEnv.TRELLIS_PYTHON_CMD = `${quotedExe} -O`;
+      expect(runContextScriptForTest(root, null, [])).toBe("OPT=1");
+
+      // 5. Quoted Windows PATH entry resolves cleanly after stripping quotes.
+      if (process.platform === "win32") {
+        delete sandboxEnv.TRELLIS_PYTHON_CMD;
+        const quotedDir = `"${dirname(realPythonExe)}"`;
+        sandboxEnv.PATH = quotedDir;
+        sandboxEnv.Path = quotedDir;
+        expect(runContextScriptForTest(root, null, [])).toBe("OPT=0");
+      }
+    } finally {
+      if (existsSync(aliasDir)) unlinkSync(aliasDir);
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

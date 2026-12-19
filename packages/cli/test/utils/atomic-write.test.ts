@@ -32,20 +32,58 @@ describe("writeFileAtomic", () => {
   it("preserves the original file when the write fails", () => {
     const f = path.join(dir, "keep.json");
     writeFileAtomic(f, "original");
-    // A directory in place of the temp target's parent is not the failure we
-    // model; instead force a rename failure by pointing at an unwritable dir.
-    const roDir = path.join(dir, "ro");
-    fs.mkdirSync(roDir);
-    const target = path.join(roDir, "x.json");
+    const failDir = path.join(dir, "ro");
+    fs.mkdirSync(failDir);
+    const target = path.join(failDir, "x.json");
     writeFileAtomic(target, "first");
-    fs.chmodSync(roDir, 0o500); // read+execute only, no write
-    try {
-      expect(() => writeFileAtomic(target, "second")).toThrow();
-      // Original survives; no half-written temp left in the dir.
-      expect(fs.readFileSync(target, "utf-8")).toBe("first");
-      expect(fs.readdirSync(roDir)).toEqual(["x.json"]);
-    } finally {
-      fs.chmodSync(roDir, 0o700);
+
+    const canProvokeChmodFailure =
+      process.platform !== "win32" && process.getuid?.() !== 0;
+
+    if (canProvokeChmodFailure) {
+      fs.chmodSync(failDir, 0o500); // read+execute only, no write
+      try {
+        expect(() => writeFileAtomic(target, "second")).toThrow();
+        // Original survives; no half-written temp left in the dir.
+        expect(fs.readFileSync(target, "utf-8")).toBe("first");
+        expect(fs.readdirSync(failDir)).toEqual(["x.json"]);
+      } finally {
+        fs.chmodSync(failDir, 0o700);
+      }
+      return;
     }
+
+    // Windows ignores POSIX mode bits (and root bypasses them): occupy the
+    // exact temp path with a directory so writeFileSync fails with EISDIR.
+    const conflictTmp = path.join(
+      failDir,
+      `.${path.basename(target)}.${process.pid}.tmp`,
+    );
+    fs.mkdirSync(conflictTmp);
+    try {
+      expect(() => writeFileAtomic(target, "second")).toThrow(/EISDIR/);
+      expect(fs.readFileSync(target, "utf-8")).toBe("first");
+      expect(fs.statSync(conflictTmp).isDirectory()).toBe(true);
+      expect(fs.readdirSync(failDir).sort()).toEqual(
+        [path.basename(conflictTmp), "x.json"].sort(),
+      );
+    } finally {
+      fs.rmSync(conflictTmp, { recursive: true, force: true });
+    }
+    expect(fs.readdirSync(failDir)).toEqual(["x.json"]);
+  });
+
+  it("cleans up the temp file when rename fails (target is a directory)", () => {
+    const targetDir = path.join(dir, "existing-dir");
+    fs.mkdirSync(targetDir);
+    const keepFile = path.join(targetDir, "keep.txt");
+    fs.writeFileSync(keepFile, "intact");
+
+    expect(() => writeFileAtomic(targetDir, "replacement")).toThrow();
+    expect(fs.statSync(targetDir).isDirectory()).toBe(true);
+    expect(fs.readFileSync(keepFile, "utf-8")).toBe("intact");
+    // Only the pre-existing directory survives; the temp file created by
+    // writeFileSync must be removed by writeFileAtomic's catch handler.
+    expect(fs.readdirSync(dir)).toEqual(["existing-dir"]);
   });
 });

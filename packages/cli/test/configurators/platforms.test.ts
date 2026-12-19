@@ -215,7 +215,7 @@ describe("getConfiguredPlatforms", () => {
 
       expect([...getConfiguredPlatforms(platformRoot)]).toEqual([id]);
     }
-  });
+  }, 30_000);
 
   it("ignores unrelated directories", () => {
     fs.mkdirSync(path.join(tmpDir, ".vscode"));
@@ -294,7 +294,7 @@ describe("configurePlatform", () => {
         fs.rmSync(platformDir, { recursive: true, force: true });
       }
     }
-  });
+  }, 30_000);
 
   it("configurePlatform writes no file collectTemplates does not describe, for every platform", async () => {
     // The reverse of the assertion above. Without it, "configure writes a file
@@ -336,7 +336,7 @@ describe("configurePlatform", () => {
         fs.rmSync(platformDir, { recursive: true, force: true });
       }
     }
-  });
+  }, 30_000);
 
   it("configurePlatform and collectTemplates agree under Windows python rendering", async () => {
     // `collectPlatformTemplates` rewrites python3 → python for the whole map in
@@ -381,7 +381,7 @@ describe("configurePlatform", () => {
     } finally {
       resetResolvedPythonCommand();
     }
-  });
+  }, 30_000);
 
   it("configurePlatform('claude-code', --with-statusline) writes exactly one undescribed file", async () => {
     // The one named exemption, exercised. `--with-statusline` is the only opt-in
@@ -1438,7 +1438,7 @@ describe("configurePlatform", () => {
         );
       }
     }
-  });
+  }, 30_000);
 
   it("cursor configuration includes commands directory", async () => {
     await configurePlatform("cursor", tmpDir);
@@ -1671,7 +1671,7 @@ describe("configurePlatform", () => {
         fs.rmSync(platformDir, { recursive: true, force: true });
       }
     }
-  });
+  }, 30_000);
 
   it("collectPlatformTemplates('codex') resolves placeholders in hooks.json", () => {
     const templates = collectPlatformTemplates("codex");

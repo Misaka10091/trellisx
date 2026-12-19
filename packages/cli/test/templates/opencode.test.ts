@@ -1,13 +1,21 @@
+import { execFileSync, spawnSync } from "node:child_process";
 import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, delimiter, dirname, extname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { findPython } from "../utils/python.js";
 import {
   contextCollector,
   isTrellisSubagent,
@@ -219,6 +227,192 @@ describe("opencode dynamic spec injection", () => {
         tool_input: { file_path: "src/demo.ts" },
       });
     } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("recovers after a failed Python probe and re-probes when TRELLIS_PYTHON_CMD changes", async () => {
+    const pyCmd = findPython();
+    expect(pyCmd).toBeTruthy();
+    const realPythonExe = execFileSync(
+      pyCmd as string,
+      ["-c", "import sys; print(sys.executable)"],
+      { encoding: "utf-8" },
+    ).trim();
+    const quotedExe = realPythonExe.includes(" ")
+      ? `"${realPythonExe}"`
+      : realPythonExe;
+
+    const dir = mkdtempSync(join(tmpdir(), "trellis-opencode-pyprobe-"));
+    const hooksDir = join(dir, ".opencode", "hooks");
+    const aliasDir = join(dir, "py-alias");
+    const aliasExe = join(aliasDir, basename(realPythonExe));
+    const decoyMarker = join(dir, "decoy-ran.marker");
+    let decoyName = "decoy-python";
+    let decoyPath = join(dir, decoyName);
+    mkdirSync(hooksDir, { recursive: true });
+    if (process.platform === "win32") {
+      // Prefer standalone py.exe launcher (must keep filename py.exe); fall
+      // back to copying realPythonExe with its runtime DLLs when py.exe is absent.
+      const wherePy = spawnSync("where.exe", ["py"], {
+        encoding: "utf-8",
+        windowsHide: true,
+      });
+      const launcher =
+        wherePy.status === 0
+          ? (wherePy.stdout ?? "")
+              .split(/\r?\n/)
+              .map((line) => line.trim())
+              .find((candidate) => candidate && existsSync(candidate))
+          : undefined;
+      if (launcher) {
+        decoyName = "py";
+        decoyPath = join(dir, "py.exe");
+        copyFileSync(launcher, decoyPath);
+      } else {
+        const pyFileName = basename(realPythonExe);
+        const pyDir = dirname(realPythonExe);
+        decoyName = basename(realPythonExe, extname(realPythonExe));
+        decoyPath = join(dir, pyFileName);
+        copyFileSync(realPythonExe, decoyPath);
+        for (const entry of readdirSync(pyDir)) {
+          if (/^(python|vcruntime).*\.dll$/i.test(entry)) {
+            copyFileSync(join(pyDir, entry), join(dir, entry));
+          }
+        }
+      }
+    } else {
+      // Use shell built-in redirection so the marker is written even with no
+      // /usr/bin on PATH (e.g. PATH=":.").
+      writeFileSync(
+        decoyPath,
+        `#!/bin/sh\nprintf 'ran\\n' > ${JSON.stringify(decoyMarker)}\nexec ${JSON.stringify(realPythonExe)} "$@"\n`,
+        "utf-8",
+      );
+      chmodSync(decoyPath, 0o755);
+    }
+    const decoyProbe = spawnSync(
+      decoyPath,
+      ["-c", "import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)"],
+      { stdio: "ignore", timeout: 3000, windowsHide: true },
+    );
+    expect(decoyProbe.status, "decoy executable must be runnable itself").toBe(0);
+    if (existsSync(decoyMarker)) unlinkSync(decoyMarker);
+
+    writeFileSync(
+      join(hooksDir, "inject-spec-context.py"),
+      [
+        "import json, sys",
+        "from pathlib import Path",
+        "payload = json.load(sys.stdin)",
+        'root = Path(payload["cwd"])',
+        'with (root / "optimize.log").open("a", encoding="utf-8") as handle:',
+        '    handle.write(f"{sys.flags.optimize}\\n")',
+        'print(json.dumps({"hookSpecificOutput": {"additionalContext": f"OPT={sys.flags.optimize}", "permissionDecision": "deny"}}))',
+        "",
+      ].join("\n"),
+      "utf-8",
+    );
+
+    const savedOverride = process.env.TRELLIS_PYTHON_CMD;
+    const savedPath = process.env.PATH;
+    const savedPathWin = process.env.Path;
+    const savedOptimize = process.env.PYTHONOPTIMIZE;
+    try {
+      delete process.env.PYTHONOPTIMIZE;
+      const hooks = (await injectSpecContextPlugin({
+        directory: dir,
+      })) as OpenCodeSpecHooks;
+
+      // 1. Bare override must not execute a runnable same-named decoy in cwd,
+      //    even when PATH contains empty or relative "." entries.
+      process.env.PATH = `${delimiter}.`;
+      process.env.Path = `${delimiter}.`;
+      process.env.TRELLIS_PYTHON_CMD = decoyName;
+      await expect(
+        hooks["tool.execute.before"](
+          { tool: "write", sessionID: "pyprobe-decoy" },
+          { args: { filePath: "src/demo.ts", content: "x" } },
+        ),
+      ).resolves.toBeUndefined();
+      if (process.platform !== "win32") {
+        expect(existsSync(decoyMarker)).toBe(false);
+      }
+      expect(existsSync(join(dir, "optimize.log"))).toBe(false);
+
+      // 2. Failure must not be cached even when the cache key stays identical.
+      process.env.PATH = "";
+      process.env.Path = "";
+      process.env.TRELLIS_PYTHON_CMD = aliasExe;
+      await expect(
+        hooks["tool.execute.before"](
+          { tool: "write", sessionID: "pyprobe-fail" },
+          { args: { filePath: "src/demo.ts", content: "x" } },
+        ),
+      ).resolves.toBeUndefined();
+
+      // Make the exact same path exist without changing env vars or cwd.
+      symlinkSync(
+        dirname(realPythonExe),
+        aliasDir,
+        process.platform === "win32" ? "junction" : "dir",
+      );
+      await expect(
+        hooks["tool.execute.before"](
+          { tool: "write", sessionID: "pyprobe-recover" },
+          { args: { filePath: "src/demo.ts", content: "x" } },
+        ),
+      ).rejects.toThrow("OPT=0");
+
+      // 3. Explicit relative path containing "/" resolves against cwd.
+      process.env.TRELLIS_PYTHON_CMD = `./py-alias/${basename(realPythonExe)}`;
+      await expect(
+        hooks["tool.execute.before"](
+          { tool: "write", sessionID: "pyprobe-relative" },
+          { args: { filePath: "src/demo.ts", content: "x" } },
+        ),
+      ).rejects.toThrow("OPT=0");
+
+      // 4. Changing TRELLIS_PYTHON_CMD invalidates the cached interpreter and
+      //    passes the version check even under -O (no assert bypass).
+      process.env.TRELLIS_PYTHON_CMD = `${quotedExe} -O`;
+      await expect(
+        hooks["tool.execute.before"](
+          { tool: "write", sessionID: "pyprobe-switch" },
+          { args: { filePath: "src/demo.ts", content: "x" } },
+        ),
+      ).rejects.toThrow("OPT=1");
+
+      const expectedLog = ["0", "0", "1"];
+      // 5. Quoted Windows PATH entry resolves cleanly after stripping quotes.
+      if (process.platform === "win32") {
+        delete process.env.TRELLIS_PYTHON_CMD;
+        const quotedDir = `"${dirname(realPythonExe)}"`;
+        process.env.PATH = quotedDir;
+        process.env.Path = quotedDir;
+        await expect(
+          hooks["tool.execute.before"](
+            { tool: "write", sessionID: "pyprobe-quoted-path" },
+            { args: { filePath: "src/demo.ts", content: "x" } },
+          ),
+        ).rejects.toThrow("OPT=0");
+        expectedLog.push("0");
+      }
+
+      const observed = readFileSync(join(dir, "optimize.log"), "utf-8")
+        .trim()
+        .split(/\r?\n/);
+      expect(observed).toEqual(expectedLog);
+    } finally {
+      if (savedOverride === undefined) delete process.env.TRELLIS_PYTHON_CMD;
+      else process.env.TRELLIS_PYTHON_CMD = savedOverride;
+      if (savedPath === undefined) delete process.env.PATH;
+      else process.env.PATH = savedPath;
+      if (savedPathWin === undefined) delete process.env.Path;
+      else process.env.Path = savedPathWin;
+      if (savedOptimize === undefined) delete process.env.PYTHONOPTIMIZE;
+      else process.env.PYTHONOPTIMIZE = savedOptimize;
+      if (existsSync(aliasDir)) unlinkSync(aliasDir);
       rmSync(dir, { recursive: true, force: true });
     }
   });

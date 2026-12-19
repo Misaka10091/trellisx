@@ -5,15 +5,220 @@
  * JSONL parsing, and context building capabilities.
  */
 
-import { existsSync, readFileSync, appendFileSync, readdirSync, realpathSync, statSync } from "fs"
-import { isAbsolute, join, relative } from "path"
-import { platform } from "os"
-import { execSync } from "child_process"
+import { accessSync, constants, existsSync, readFileSync, appendFileSync, readdirSync, realpathSync, statSync } from "fs"
+import { delimiter, extname, isAbsolute, join, relative, resolve, sep } from "path"
+import { execFileSync, spawnSync } from "child_process"
 import { createHash } from "crypto"
 import { Buffer, isUtf8 } from "buffer"
 import process from "process"
 
-const PYTHON_CMD = platform() === "win32" ? "python" : "python3"
+// Assemble dynamically so replacePythonCommandLiterals() cannot rewrite
+// runtime candidate lists or string literals when rendering templates.
+export const PYTHON3_BIN = ["python", "3"].join("")
+const PYTHON_VERSION_CHECK =
+  "import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)"
+const DEFAULT_WIN_PATHEXT = ".EXE;.CMD;.BAT;.COM"
+
+let cachedPythonCmd = null
+
+function isExistingFile(filePath) {
+  try {
+    return statSync(filePath).isFile()
+  } catch {
+    return false
+  }
+}
+
+function isExecutableFile(filePath) {
+  if (process.platform === "win32") {
+    return isExistingFile(filePath)
+  }
+  try {
+    if (!statSync(filePath).isFile()) return false
+    accessSync(filePath, constants.X_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function getEnvEntries(env, name) {
+  if (process.platform !== "win32") {
+    const val = env[name]
+    return typeof val === "string" ? [[name, val]] : []
+  }
+  const lower = name.toLowerCase()
+  return Object.keys(env)
+    .filter(key => key.toLowerCase() === lower && typeof env[key] === "string")
+    .sort()
+    .map(key => [key, env[key]])
+}
+
+function getEnvValue(env, name) {
+  if (typeof env[name] === "string") return env[name]
+  if (process.platform === "win32") {
+    const matches = getEnvEntries(env, name)
+    if (matches.length > 0) return matches[0][1]
+  }
+  return ""
+}
+
+function resolveBareCommandOnPath(cmdName, env) {
+  const rawPath = getEnvValue(env, "PATH")
+  if (!rawPath) return []
+
+  const dirs = rawPath
+    .split(delimiter)
+    .map(dir =>
+      process.platform === "win32" ? dir.replace(/^"(.*)"$/, "$1").trim() : dir,
+    )
+    .filter(dir => dir.length > 0 && isAbsolute(dir))
+  if (dirs.length === 0) return []
+
+  let names = [cmdName]
+  if (process.platform === "win32" && !extname(cmdName)) {
+    const rawPathext = getEnvValue(env, "PATHEXT") || DEFAULT_WIN_PATHEXT
+    const seenExt = new Set()
+    const exts = []
+    for (const part of rawPathext.split(delimiter)) {
+      if (!part) continue
+      const lower = part.toLowerCase()
+      if (seenExt.has(lower)) continue
+      seenExt.add(lower)
+      exts.push(part)
+    }
+    names = exts.map(ext => `${cmdName}${ext}`)
+  }
+
+  const matches = []
+  const seenPaths = new Set()
+  for (const dir of dirs) {
+    for (const name of names) {
+      const fullPath = join(dir, name)
+      const normKey = process.platform === "win32" ? fullPath.toLowerCase() : fullPath
+      if (seenPaths.has(normKey)) continue
+      if (isExecutableFile(fullPath)) {
+        seenPaths.add(normKey)
+        matches.push(fullPath)
+      }
+    }
+  }
+  return matches
+}
+
+function pushCandidate(candidates, seen, cmd, prefixArgs) {
+  const id = JSON.stringify([cmd, prefixArgs])
+  if (seen.has(id)) return
+  seen.add(id)
+  candidates.push([cmd, prefixArgs])
+}
+
+function expandCandidate(candidates, seen, cmd, prefixArgs, resolvedCwd, env) {
+  if (!cmd) return
+  if (isAbsolute(cmd) || /[\\/]/.test(cmd)) {
+    const directPath = isAbsolute(cmd) ? cmd : resolve(resolvedCwd, cmd)
+    if (isExecutableFile(directPath)) {
+      pushCandidate(candidates, seen, directPath, prefixArgs)
+    }
+    return
+  }
+  // Never pass a bare command straight to spawnSync: Windows CreateProcess
+  // and POSIX empty PATH entries can resolve it against cwd.
+  for (const resolvedPath of resolveBareCommandOnPath(cmd, env)) {
+    pushCandidate(candidates, seen, resolvedPath, prefixArgs)
+  }
+}
+
+function parsePythonCommandOverride(raw) {
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  const parts = []
+  const tokenRe = /"([^"]+)"|'([^']+)'|(\S+)/g
+  let match
+  while ((match = tokenRe.exec(trimmed)) !== null) {
+    parts.push(match[1] ?? match[2] ?? match[3])
+  }
+  if (parts.length === 0) return null
+  return [parts[0], parts.slice(1)]
+}
+
+export function resolvePythonCmd(cwd) {
+  const resolvedCwd = cwd || process.cwd()
+  const env = process.env
+  const overrideRaw =
+    typeof env.TRELLIS_PYTHON_CMD === "string" ? env.TRELLIS_PYTHON_CMD : ""
+  const cacheKey = JSON.stringify([
+    process.platform,
+    overrideRaw,
+    getEnvEntries(env, "PATH"),
+    process.platform === "win32" ? getEnvEntries(env, "PATHEXT") : [],
+    resolvedCwd,
+  ])
+  if (cachedPythonCmd && cachedPythonCmd.key === cacheKey) {
+    return cachedPythonCmd.value
+  }
+
+  const candidates = []
+  const seen = new Set()
+  const trimmedOverride = overrideRaw.trim()
+  if (trimmedOverride) {
+    // Only treat the raw whole string as a path when it begins with an explicit
+    // path prefix so bare commands carrying path-shaped flags (e.g.
+    // "python -X pycache_prefix=build/cache") stay on the PATH lookup path.
+    const isExplicitPathPrefix =
+      isAbsolute(trimmedOverride) ||
+      /^[.]{1,2}[\\/]/.test(trimmedOverride) ||
+      (process.platform === "win32" && /^[A-Za-z]:[\\/]/.test(trimmedOverride))
+    if (isExplicitPathPrefix) {
+      const directPath = isAbsolute(trimmedOverride)
+        ? trimmedOverride
+        : resolve(resolvedCwd, trimmedOverride)
+      if (isExecutableFile(directPath)) {
+        pushCandidate(candidates, seen, directPath, [])
+      }
+    }
+    const parsed = parsePythonCommandOverride(trimmedOverride)
+    if (parsed) {
+      expandCandidate(candidates, seen, parsed[0], parsed[1], resolvedCwd, env)
+    }
+  }
+
+  if (process.platform === "win32") {
+    expandCandidate(candidates, seen, "python", [], resolvedCwd, env)
+    expandCandidate(candidates, seen, PYTHON3_BIN, [], resolvedCwd, env)
+    expandCandidate(candidates, seen, "py", ["-3"], resolvedCwd, env)
+    expandCandidate(candidates, seen, "py", [], resolvedCwd, env)
+  } else {
+    expandCandidate(candidates, seen, PYTHON3_BIN, [], resolvedCwd, env)
+    expandCandidate(candidates, seen, "python", [], resolvedCwd, env)
+  }
+
+  for (const [cmd, prefixArgs] of candidates) {
+    try {
+      const probe = spawnSync(
+        cmd,
+        [...prefixArgs, "-c", PYTHON_VERSION_CHECK],
+        {
+          cwd: resolvedCwd,
+          env,
+          stdio: "ignore",
+          timeout: 3000,
+          windowsHide: true,
+        },
+      )
+      if (!probe.error && probe.status === 0) {
+        const value = { cmd, prefixArgs }
+        cachedPythonCmd = { key: cacheKey, value }
+        return value
+      }
+    } catch {
+      // try next candidate
+    }
+  }
+
+  cachedPythonCmd = null
+  return null
+}
 // Debug logging
 const DEBUG_LOG = "/tmp/trellis-plugin-debug.log"
 
@@ -251,23 +456,27 @@ function readFileBytes(basePath, filePath) {
   }
 }
 
+function toDisplayPath(filePath) {
+  return sep === "\\" ? filePath.replace(/\\/g, "/") : filePath
+}
+
 /** Read a JSONL-referenced file, apply the per-file cap, then budget it. */
-function materializeFile(basePath, filePath, reason, limits, budget) {
+function materializeFile(basePath, filePath, reason, limits, budget, displayPath = toDisplayPath(filePath)) {
   const data = readFileBytes(basePath, filePath)
   if (data === null) return null
 
   const size = data.length
   if (isBinaryContent(data)) {
-    const notice = binaryNotice(filePath, size, reason)
+    const notice = binaryNotice(displayPath, size, reason)
     budget.add(Buffer.byteLength(notice, "utf-8"))
     return notice
   }
   const cap = limits.max_file_bytes
   const truncated = truncateUtf8(data, cap)
   let content = truncated.toString("utf-8")
-  if (truncated.length < size) content += truncateNotice(filePath, cap)
+  if (truncated.length < size) content += truncateNotice(displayPath, cap)
 
-  return budgetedBlock(budget, filePath, filePath, content, reason, size)
+  return budgetedBlock(budget, displayPath, displayPath, content, reason, size)
 }
 
 /**
@@ -290,7 +499,7 @@ function materializeDirectory(basePath, dirPath, reason, limits, budget, maxFile
 
   for (const filename of files.slice(0, maxFiles)) {
     const relativePath = join(dirPath, filename)
-    const block = materializeFile(basePath, relativePath, reason, limits, budget)
+    const block = materializeFile(basePath, relativePath, reason, limits, budget, toDisplayPath(relativePath))
     if (block) blocks.push(block)
   }
   return blocks
@@ -522,9 +731,12 @@ export class TrellisContext {
   }
 
   runScript(scriptPath, cwd = null, contextKey = null) {
+    const targetCwd = cwd || this.directory
+    const python = resolvePythonCmd(targetCwd)
+    if (!python) return ""
     try {
-      const result = execSync(`${PYTHON_CMD} "${scriptPath}"`, {
-        cwd: cwd || this.directory,
+      const result = execFileSync(python.cmd, [...python.prefixArgs, scriptPath], {
+        cwd: targetCwd,
         timeout: 10000,
         encoding: "utf-8",
         stdio: ["pipe", "pipe", "pipe"],

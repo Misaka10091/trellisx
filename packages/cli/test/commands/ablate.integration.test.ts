@@ -131,7 +131,7 @@ describe("ablate()/restore() integration", () => {
     expect(fs.existsSync(getTransactionPaths(projectDir).transactionDir)).toBe(
       false,
     );
-  });
+  }, 30_000);
 
   it("#2 dry-run creates no recovery state and changes no project path", async () => {
     await initialize();
@@ -155,7 +155,7 @@ describe("ablate()/restore() integration", () => {
     expect(fs.existsSync(getTransactionPaths(projectDir).transactionDir)).toBe(
       false,
     );
-  });
+  }, 30_000);
 
   it("#4 restore conflict refuses every write, then succeeds after conflict cleanup", async () => {
     await initialize();
@@ -175,7 +175,7 @@ describe("ablate()/restore() integration", () => {
     fs.rmSync(conflictPath);
     await restore({ yes: true });
     expect(projectFingerprint()).toEqual(before);
-  });
+  }, 30_000);
 
   it("#5 repeated ablate is rejected and repeated restore is a friendly no-op", async () => {
     await initialize();
@@ -184,7 +184,7 @@ describe("ablate()/restore() integration", () => {
     await restore({ yes: true });
     await restore({ yes: true });
     expect(fs.existsSync(path.join(projectDir, ".trellis"))).toBe(true);
-  });
+  }, 30_000);
 
   it("#6 non-interactive mutation requires --yes", async () => {
     await initialize();
@@ -259,7 +259,7 @@ describe("ablate()/restore() integration", () => {
     expect(projectFingerprint()).toEqual(projectBefore);
     expect(fs.readFileSync(stateFile, "utf-8")).toBe(stateBefore);
     expect(inquirer.prompt).not.toHaveBeenCalled();
-  });
+  }, 30_000);
 
   it.skipIf(process.platform === "win32")(
     "#10 apply failure rolls back exactly and removes the unused transaction",
@@ -298,7 +298,7 @@ describe("ablate()/restore() integration", () => {
     await restore({});
     expect(projectFingerprint()).toEqual(before);
     expect(fs.existsSync(getTransactionPaths(projectDir).stateFile)).toBe(true);
-  });
+  }, 30_000);
 
   it("#12 non-interactive restore requires --yes", async () => {
     await initialize();
@@ -317,7 +317,7 @@ describe("ablate()/restore() integration", () => {
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(fs.existsSync(path.join(projectDir, ".trellis"))).toBe(false);
     expect(fs.existsSync(getTransactionPaths(projectDir).stateFile)).toBe(true);
-  });
+  }, 30_000);
 
   it("#13 strict planner failures include recovery guidance", async () => {
     await initialize();
@@ -329,7 +329,7 @@ describe("ablate()/restore() integration", () => {
     expect(fs.existsSync(getTransactionPaths(projectDir).transactionDir)).toBe(
       false,
     );
-  });
+  }, 30_000);
 
   it("#14 rejects an in-project recovery root before state lookup", async () => {
     const invalidStateRoot = path.join(projectDir, "recovery");

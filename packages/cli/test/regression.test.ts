@@ -12,7 +12,7 @@
  * 5. Platform Registry (beta.9, beta.13, beta.16)
  */
 
-import { execSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, execSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -70,6 +70,9 @@ import {
 } from "../src/templates/markdown/index.js";
 import * as markdownExports from "../src/templates/markdown/index.js";
 import { TrellisContext } from "../src/templates/opencode/lib/trellis-context.js";
+import { findPython } from "./utils/python.js";
+
+const PYTHON_CMD = findPython() ?? "python3";
 
 afterEach(() => {
   clearManifestCache();
@@ -350,22 +353,19 @@ ${separator}
   }
 
   function runAddSession(title: string, options?: { branch?: string }): void {
-    const command = [
-      "python3",
-      JSON.stringify(
-        path.join(tmpDir, ".trellis", "scripts", "add_session.py"),
-      ),
+    const args = [
+      path.join(tmpDir, ".trellis", "scripts", "add_session.py"),
       "--title",
-      JSON.stringify(title),
+      title,
       "--summary",
-      JSON.stringify("Regression test session"),
+      "Regression test session",
       "--no-commit",
     ];
     if (options?.branch) {
-      command.push("--branch", JSON.stringify(options.branch));
+      args.push("--branch", options.branch);
     }
 
-    execSync(command.join(" "), {
+    execFileSync(PYTHON_CMD, args, {
       cwd: tmpDir,
       encoding: "utf-8",
       env: { ...process.env, TRELLIS_CONTEXT_ID: "session-a" },
@@ -566,7 +566,7 @@ describe("regression: resolve_task_dir path handling", () => {
 
 describe("regression: resolve_task_dir containment chokepoint", () => {
   let tmpDir: string;
-  const pythonCmd = process.platform === "win32" ? "python" : "python3";
+  const pythonCmd = PYTHON_CMD;
 
   function runTask(...args: string[]): {
     status: number | null;
@@ -774,7 +774,7 @@ describe("regression: resolve_task_dir containment chokepoint", () => {
 
 describe("regression: task lifecycle overwrite and collision safety", () => {
   let tmpDir: string;
-  const pythonCmd = process.platform === "win32" ? "python" : "python3";
+  const pythonCmd = PYTHON_CMD;
   const pad = (n: number): string => String(n).padStart(2, "0");
   const now = new Date();
   const datePrefix = `${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
@@ -1134,7 +1134,7 @@ describe("regression: task lifecycle overwrite and collision safety", () => {
 
 describe("regression: JSON read/write failure reporting", () => {
   let tmpDir: string;
-  const pythonCmd = process.platform === "win32" ? "python" : "python3";
+  const pythonCmd = PYTHON_CMD;
   const pad = (n: number): string => String(n).padStart(2, "0");
   const now = new Date();
   const datePrefix = `${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
@@ -1706,7 +1706,7 @@ describe("regression: JSON read/write failure reporting", () => {
 
 describe("regression: is_within_tasks_dir archive boundary (issue #428)", () => {
   let tmpDir: string;
-  const pythonCmd = process.platform === "win32" ? "python" : "python3";
+  const pythonCmd = PYTHON_CMD;
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(
@@ -1770,7 +1770,7 @@ print(json.dumps({
 
 describe("regression: write_json fd ownership and cleanup (issue #429)", () => {
   let tmpDir: string;
-  const pythonCmd = process.platform === "win32" ? "python" : "python3";
+  const pythonCmd = PYTHON_CMD;
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "trellis-write-json-"));
@@ -1908,7 +1908,7 @@ print(json.dumps({
 
 describe("regression: task auto-activation failure diagnostics (issue #430)", () => {
   let tmpDir: string;
-  const pythonCmd = process.platform === "win32" ? "python" : "python3";
+  const pythonCmd = PYTHON_CMD;
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "trellis-task-activate-"));
@@ -2375,7 +2375,7 @@ describe("regression: SessionStart reinject on clear/compact (MIN-231)", () => {
 
 describe("regression: agent-session Trellis update hint", () => {
   let tmpDir: string;
-  const pythonCmd = process.platform === "win32" ? "python" : "python3";
+  const pythonCmd = PYTHON_CMD;
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "trellis-update-hint-"));
@@ -2422,7 +2422,7 @@ describe("regression: agent-session Trellis update hint", () => {
       ].join("\n"),
       "utf-8",
     );
-    return execSync(`${pythonCmd} ${JSON.stringify(runnerPath)}`, {
+    return execFileSync(pythonCmd, [runnerPath], {
       cwd: tmpDir,
       encoding: "utf-8",
       env: {
@@ -2538,7 +2538,7 @@ describe("regression: agent-session Trellis update hint", () => {
 
 describe("regression: issue #252 polyrepo Git context", () => {
   let tmpDir: string;
-  const pythonCmd = process.platform === "win32" ? "python" : "python3";
+  const pythonCmd = PYTHON_CMD;
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "trellis-polyrepo-git-"));
@@ -2606,7 +2606,7 @@ describe("regression: issue #252 polyrepo Git context", () => {
       ].join("\n"),
       "utf-8",
     );
-    return execSync(`${pythonCmd} ${JSON.stringify(runnerPath)}`, {
+    return execFileSync(pythonCmd, [runnerPath], {
       cwd: tmpDir,
       encoding: "utf-8",
     });
@@ -2734,7 +2734,7 @@ describe("regression: issue #252 polyrepo Git context", () => {
     );
 
     const result = JSON.parse(
-      execSync(`${pythonCmd} ${JSON.stringify(runnerPath)}`, {
+      execFileSync(pythonCmd, [runnerPath], {
         cwd: tmpDir,
         encoding: "utf-8",
       }),
@@ -2798,7 +2798,7 @@ describe("regression: issue #252 polyrepo Git context", () => {
 
 describe("regression: current-task path normalization", () => {
   let tmpDir: string;
-  const pythonCmd = process.platform === "win32" ? "python" : "python3";
+  const pythonCmd = PYTHON_CMD;
   const claudeSessionStart = getSharedHookScripts().find(
     (hook) => hook.name === "session-start.py",
   )?.content;
@@ -2936,7 +2936,7 @@ describe("regression: current-task path normalization", () => {
     envOverrides: NodeJS.ProcessEnv = {},
   ): string {
     const scriptPath = path.join(tmpDir, relativeScriptPath);
-    return execSync(`${pythonCmd} ${JSON.stringify(scriptPath)}`, {
+    return execFileSync(pythonCmd, [scriptPath], {
       cwd: tmpDir,
       input,
       encoding: "utf-8",
@@ -2985,8 +2985,7 @@ describe("regression: current-task path normalization", () => {
     setupTaskRepo();
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
 
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} start ${JSON.stringify(".trellis\\\\tasks\\\\issue-106")}`,
+    const output = execFileSync(pythonCmd, [taskScriptPath, "start", ".trellis\\\\tasks\\\\issue-106"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -3037,8 +3036,7 @@ describe("regression: current-task path normalization", () => {
     fs.writeFileSync(taskJsonPath, JSON.stringify(taskJson, null, 2), "utf-8");
 
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} start ${JSON.stringify(".trellis\\\\tasks\\\\issue-106")}`,
+    const output = execFileSync(pythonCmd, [taskScriptPath, "start", ".trellis\\\\tasks\\\\issue-106"],
       { cwd: tmpDir, encoding: "utf-8", env: sessionEnv() },
     );
 
@@ -3051,8 +3049,7 @@ describe("regression: current-task path normalization", () => {
     setupTaskRepo();
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
 
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} start ${JSON.stringify(".trellis\\\\tasks\\\\issue-106")}`,
+    const output = execFileSync(pythonCmd, [taskScriptPath, "start", ".trellis\\\\tasks\\\\issue-106"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -3089,8 +3086,7 @@ describe("regression: current-task path normalization", () => {
       "session-finish.json",
     );
 
-    execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} start ${JSON.stringify(".trellis/tasks/issue-106")}`,
+    execFileSync(pythonCmd, [taskScriptPath, "start", ".trellis/tasks/issue-106"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -3099,8 +3095,7 @@ describe("regression: current-task path normalization", () => {
     );
     expect(fs.existsSync(contextPath)).toBe(true);
 
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} finish`,
+    const output = execFileSync(pythonCmd, [taskScriptPath, "finish"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -3128,8 +3123,7 @@ describe("regression: current-task path normalization", () => {
     writeProjectFile(path.join(".trellis", "workflow.md"), "# Workflow\n");
 
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
-    execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} create "r7-auto-active" --description "regression fixture" --slug r7-auto --assignee test-dev`,
+    execFileSync(pythonCmd, [taskScriptPath, "create", "r7-auto-active", "--description", "regression fixture", "--slug", "r7-auto", "--assignee", "test-dev"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -3276,8 +3270,7 @@ describe("regression: current-task path normalization", () => {
 
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
     // sessionEnv() with no overrides drops every session-identity env var.
-    execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} create "r7-cli-only" --description "regression fixture" --slug r7-cli --assignee test-dev`,
+    execFileSync(pythonCmd, [taskScriptPath, "create", "r7-cli-only", "--description", "regression fixture", "--slug", "r7-cli", "--assignee", "test-dev"],
       { cwd: tmpDir, encoding: "utf-8", env: sessionEnv() },
     );
 
@@ -3305,8 +3298,7 @@ describe("regression: current-task path normalization", () => {
     writeProjectFile(path.join(".trellis", "workflow.md"), "# Workflow\n");
 
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
-    execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} create "r7-idem" --description "regression fixture" --slug r7-idem --assignee test-dev`,
+    execFileSync(pythonCmd, [taskScriptPath, "create", "r7-idem", "--description", "regression fixture", "--slug", "r7-idem", "--assignee", "test-dev"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -3337,8 +3329,7 @@ describe("regression: current-task path normalization", () => {
     let startStatus = 0;
     let startOutput = "";
     try {
-      startOutput = execSync(
-        `${pythonCmd} ${JSON.stringify(taskScriptPath)} start ${JSON.stringify(relTaskDir)}`,
+      startOutput = execFileSync(pythonCmd, [taskScriptPath, "start", relTaskDir],
         {
           cwd: tmpDir,
           encoding: "utf-8",
@@ -3411,8 +3402,7 @@ describe("regression: current-task path normalization", () => {
       JSON.stringify({ current_task: ".trellis/tasks/other-task" }, null, 2),
     );
 
-    execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} archive issue-106 --no-commit`,
+    execFileSync(pythonCmd, [taskScriptPath, "archive", "issue-106", "--no-commit"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -3448,8 +3438,9 @@ describe("regression: current-task path normalization", () => {
     ];
     const env = sessionEnv({ TRELLIS_CONTEXT_ID: "archive-collision" });
 
-    execSync(
-      `${pythonCmd} ${createArgs.map((arg) => JSON.stringify(arg)).join(" ")}`,
+    execFileSync(
+      pythonCmd,
+      createArgs,
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -3465,8 +3456,7 @@ describe("regression: current-task path normalization", () => {
     const activeTaskDir = path.join(tasksDir, taskDirName as string);
     fs.writeFileSync(path.join(activeTaskDir, "prd.md"), "# PRD\n", "utf-8");
 
-    execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} archive ${JSON.stringify(taskDirName)} --no-commit`,
+    execFileSync(pythonCmd, [taskScriptPath, "archive", taskDirName, "--no-commit"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -3667,8 +3657,7 @@ describe("regression: current-task path normalization", () => {
     }
 
     // Form 1: bare slug
-    execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} archive ${taskNames[0]} --no-commit`,
+    execFileSync(pythonCmd, [taskScriptPath, "archive", taskNames[0], "--no-commit"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -3677,8 +3666,9 @@ describe("regression: current-task path normalization", () => {
     );
 
     // Form 2: relative path
-    execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} archive ${JSON.stringify(`.trellis/tasks/${taskNames[1]}`)} --no-commit`,
+    execFileSync(
+      pythonCmd,
+      [taskScriptPath, "archive", `.trellis/tasks/${taskNames[1]}`, "--no-commit"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -3688,8 +3678,7 @@ describe("regression: current-task path normalization", () => {
 
     // Form 3: absolute path
     const absPath = path.join(tmpDir, ".trellis", "tasks", taskNames[2]);
-    execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} archive ${JSON.stringify(absPath)} --no-commit`,
+    execFileSync(pythonCmd, [taskScriptPath, "archive", absPath, "--no-commit"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -3734,8 +3723,7 @@ describe("regression: current-task path normalization", () => {
     setupTaskRepo();
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
 
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} start ${JSON.stringify(".trellis/tasks/issue-106")}`,
+    const output = execFileSync(pythonCmd, [taskScriptPath, "start", ".trellis/tasks/issue-106"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -3776,7 +3764,7 @@ describe("regression: current-task path normalization", () => {
     );
 
     const result = JSON.parse(
-      execSync(`${pythonCmd} ${JSON.stringify(probePath)}`, {
+      execFileSync(pythonCmd, [probePath], {
         cwd: tmpDir,
         encoding: "utf-8",
         env: sessionEnv({ CLAUDE_SESSION_ID: "sess-zcode-review" }),
@@ -3918,8 +3906,7 @@ print(json.dumps({
     setupTaskRepo();
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
 
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} start ${JSON.stringify(".trellis/tasks/issue-106")}`,
+    const output = execFileSync(pythonCmd, [taskScriptPath, "start", ".trellis/tasks/issue-106"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -3940,8 +3927,7 @@ print(json.dumps({
     setupTaskRepo();
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
 
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} start ${JSON.stringify(".trellis/tasks/issue-106")}`,
+    const output = execFileSync(pythonCmd, [taskScriptPath, "start", ".trellis/tasks/issue-106"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -3967,8 +3953,7 @@ print(json.dumps({
     setupTaskRepo();
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
 
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} start ${JSON.stringify(".trellis/tasks/issue-106")}`,
+    const output = execFileSync(pythonCmd, [taskScriptPath, "start", ".trellis/tasks/issue-106"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -3994,8 +3979,7 @@ print(json.dumps({
     setupTaskRepo();
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
 
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} start ${JSON.stringify(".trellis/tasks/issue-106")}`,
+    const output = execFileSync(pythonCmd, [taskScriptPath, "start", ".trellis/tasks/issue-106"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -4020,8 +4004,7 @@ print(json.dumps({
     setupTaskRepo();
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
 
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} start ${JSON.stringify(".trellis/tasks/issue-106")}`,
+    const output = execFileSync(pythonCmd, [taskScriptPath, "start", ".trellis/tasks/issue-106"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -4047,8 +4030,7 @@ print(json.dumps({
     setupTaskRepo();
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
 
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} start ${JSON.stringify(".trellis/tasks/issue-106")}`,
+    const output = execFileSync(pythonCmd, [taskScriptPath, "start", ".trellis/tasks/issue-106"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -4074,8 +4056,7 @@ print(json.dumps({
     setupTaskRepo();
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
 
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} start ${JSON.stringify(".trellis/tasks/issue-106")}`,
+    const output = execFileSync(pythonCmd, [taskScriptPath, "start", ".trellis/tasks/issue-106"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -4108,8 +4089,7 @@ print(json.dumps({
     setupTaskRepo();
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
 
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} start ${JSON.stringify(".trellis/tasks/issue-106")}`,
+    const output = execFileSync(pythonCmd, [taskScriptPath, "start", ".trellis/tasks/issue-106"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -4133,8 +4113,7 @@ print(json.dumps({
     setupTaskRepo();
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
 
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} start ${JSON.stringify(".trellis/tasks/issue-106")}`,
+    const output = execFileSync(pythonCmd, [taskScriptPath, "start", ".trellis/tasks/issue-106"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -4446,8 +4425,7 @@ print(json.dumps({
     writeLegacyCurrentTask(".trellis/tasks/issue-106");
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
 
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} finish`,
+    const output = execFileSync(pythonCmd, [taskScriptPath, "finish"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -4469,8 +4447,7 @@ print(json.dumps({
     let output = "";
     let status = 0;
     try {
-      execSync(
-        `${pythonCmd} ${JSON.stringify(taskScriptPath)} current --source`,
+      execFileSync(pythonCmd, [taskScriptPath, "current", "--source"],
         {
           cwd: tmpDir,
           encoding: "utf-8",
@@ -4503,8 +4480,7 @@ print(json.dumps({
     );
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
 
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} current --source`,
+    const output = execFileSync(pythonCmd, [taskScriptPath, "current", "--source"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -4796,7 +4772,7 @@ print(json.dumps({
   function contextIdExports(envFile: string): string[] {
     return fs
       .readFileSync(envFile, "utf-8")
-      .split("\n")
+      .split(/\r?\n/)
       .filter((line) => line.startsWith("export TRELLIS_CONTEXT_ID="));
   }
 
@@ -5138,8 +5114,7 @@ print(json.dumps({
     ) as { command: string };
     expect(ticket.command).toContain(unicodeProbe);
 
-    const startOutput = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} start ${JSON.stringify(".trellis/tasks/issue-106")}`,
+    const startOutput = execFileSync(pythonCmd, [taskScriptPath, "start", ".trellis/tasks/issue-106"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -5148,8 +5123,7 @@ print(json.dumps({
     );
     expect(startOutput).toContain("Source: session:cursor_cursor-shell-a");
 
-    const currentOutput = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} current --source`,
+    const currentOutput = execFileSync(pythonCmd, [taskScriptPath, "current", "--source"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -5274,8 +5248,7 @@ print(json.dumps({
               tool_input: { command },
             };
 
-        const hookOutput = execSync(
-          `${pythonCmd} ${JSON.stringify(path.join(tmpDir, hookPath))}`,
+        const hookOutput = execFileSync(pythonCmd, [path.join(tmpDir, hookPath)],
           {
             cwd: tmpDir,
             input: JSON.stringify(payload),
@@ -5305,8 +5278,7 @@ print(json.dumps({
         ) as { context_key: string };
         expect(ticket.context_key).toBeTruthy();
 
-        const startOutput = execSync(
-          `${pythonCmd} ${JSON.stringify(path.join(tmpDir, ".trellis", "scripts", "task.py"))} start ${JSON.stringify(".trellis/tasks/issue-106")}`,
+        const startOutput = execFileSync(pythonCmd, [path.join(tmpDir, ".trellis", "scripts", "task.py"), "start", ".trellis/tasks/issue-106"],
           { cwd: tmpDir, encoding: "utf-8", env: hookEnv() },
         );
         expect(startOutput).toContain(`Source: session:${ticket.context_key}`);
@@ -5339,8 +5311,7 @@ print(json.dumps({
               needle: "Issue 106 task",
             };
         writeSharedHook(contextHook.path, contextHook.name);
-        const contextOutput = execSync(
-          `${pythonCmd} ${JSON.stringify(path.join(tmpDir, contextHook.path))}`,
+        const contextOutput = execFileSync(pythonCmd, [path.join(tmpDir, contextHook.path)],
           {
             cwd: tmpDir,
             input: JSON.stringify({
@@ -5369,8 +5340,7 @@ print(json.dumps({
 
       // Two windows, same repo, same subcommand, both tickets fresh.
       for (const sessionId of ["window-a", "window-b"]) {
-        execSync(
-          `${pythonCmd} ${JSON.stringify(path.join(tmpDir, hookPath))}`,
+        execFileSync(pythonCmd, [path.join(tmpDir, hookPath)],
           {
             cwd: tmpDir,
             input: JSON.stringify({
@@ -5390,8 +5360,7 @@ print(json.dumps({
         ),
       ).toHaveLength(2);
 
-      const startOutput = execSync(
-        `${pythonCmd} ${JSON.stringify(path.join(tmpDir, ".trellis", "scripts", "task.py"))} start ${JSON.stringify(".trellis/tasks/issue-106")}`,
+      const startOutput = execFileSync(pythonCmd, [path.join(tmpDir, ".trellis", "scripts", "task.py"), "start", ".trellis/tasks/issue-106"],
         { cwd: tmpDir, encoding: "utf-8", env: hookEnv() },
       );
       // Degraded, never a guess: two candidate keys means neither wins.
@@ -5476,8 +5445,7 @@ print(json.dumps({
         }),
       );
 
-      const startOutput = execSync(
-        `${pythonCmd} ${JSON.stringify(path.join(tmpDir, ".trellis", "scripts", "task.py"))} start ${JSON.stringify(".trellis/tasks/issue-106")}`,
+      const startOutput = execFileSync(pythonCmd, [path.join(tmpDir, ".trellis", "scripts", "task.py"), "start", ".trellis/tasks/issue-106"],
         { cwd: tmpDir, encoding: "utf-8", env: hookEnv() },
       );
       expect(startOutput).toContain("Source: session:cursor_legacy-window");
@@ -6413,8 +6381,7 @@ print(json.dumps({
     let output = "";
     let status = 0;
     try {
-      output = execSync(
-        `${pythonCmd} ${JSON.stringify(taskScriptPath)} current --source`,
+      output = execFileSync(pythonCmd, [taskScriptPath, "current", "--source"],
         {
           cwd: tmpDir,
           encoding: "utf-8",
@@ -6487,8 +6454,7 @@ print(json.dumps({
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
     const sessionsDir = path.join(tmpDir, ".trellis", ".runtime", "sessions");
 
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} finish`,
+    const output = execFileSync(pythonCmd, [taskScriptPath, "finish"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -6518,8 +6484,7 @@ print(json.dumps({
     );
     const previousBytes = fs.readFileSync(fallbackPath);
 
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} finish`,
+    const output = execFileSync(pythonCmd, [taskScriptPath, "finish"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -6543,8 +6508,7 @@ print(json.dumps({
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
     const sessionsDir = path.join(tmpDir, ".trellis", ".runtime", "sessions");
 
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} finish`,
+    const output = execFileSync(pythonCmd, [taskScriptPath, "finish"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -6571,8 +6535,7 @@ print(json.dumps({
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
     const sessionsDir = path.join(tmpDir, ".trellis", ".runtime", "sessions");
 
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} finish`,
+    const output = execFileSync(pythonCmd, [taskScriptPath, "finish"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -6971,7 +6934,7 @@ print(json.dumps({
         ),
         hookPath,
       );
-      const result = execSync(`${pythonCmd} ${JSON.stringify(hookPath)}`, {
+      const result = execFileSync(pythonCmd, [hookPath], {
         cwd: nonTrellisDir,
         input: JSON.stringify({ cwd: nonTrellisDir }),
         encoding: "utf-8",
@@ -7015,7 +6978,13 @@ print(json.dumps({
       timedOut: boolean;
     }>((resolve, reject) => {
       const timer = setTimeout(() => {
-        child.kill("SIGKILL");
+        if (process.platform === "win32" && child.pid !== undefined) {
+          spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+            stdio: "ignore",
+          });
+        } else {
+          child.kill("SIGKILL");
+        }
         resolve({ code: null, signal: "SIGKILL", timedOut: true });
       }, 1500);
       child.once("error", (error) => {
@@ -7040,8 +7009,7 @@ print(json.dumps({
   it("[workflow-v2] task.py create does NOT write legacy current_phase / next_action fields", () => {
     setupTaskRepo();
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
-    execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} create "dummy task" --description "regression fixture" --slug dummy-task --assignee test-dev`,
+    execFileSync(pythonCmd, [taskScriptPath, "create", "dummy task", "--description", "regression fixture", "--slug", "dummy-task", "--assignee", "test-dev"],
       { cwd: tmpDir, encoding: "utf-8" },
     );
     // Locate the newly created task dir
@@ -7067,8 +7035,7 @@ print(json.dumps({
     setupTaskRepo();
     // setupTaskRepo does not create any .{platform}/ dir → agent-less mode
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
-    execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} create "plain task" --description "regression fixture" --slug plain-task --assignee test-dev`,
+    execFileSync(pythonCmd, [taskScriptPath, "create", "plain task", "--description", "regression fixture", "--slug", "plain-task", "--assignee", "test-dev"],
       { cwd: tmpDir, encoding: "utf-8" },
     );
     const tasksDir = path.join(tmpDir, ".trellis", "tasks");
@@ -7086,8 +7053,7 @@ print(json.dumps({
     // Simulate a Claude Code install
     fs.mkdirSync(path.join(tmpDir, ".claude"), { recursive: true });
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} create "seeded task" --description "regression fixture" --slug seeded-task --assignee test-dev`,
+    const output = execFileSync(pythonCmd, [taskScriptPath, "create", "seeded task", "--description", "regression fixture", "--slug", "seeded-task", "--assignee", "test-dev"],
       { cwd: tmpDir, encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"] },
     );
     expect(output).toBeDefined();
@@ -7136,8 +7102,7 @@ print(json.dumps({
     setupTaskRepo();
     fs.mkdirSync(path.join(tmpDir, ".grok"), { recursive: true });
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
-    execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} create "grok task" --description "regression fixture" --slug grok-task --assignee test-dev`,
+    execFileSync(pythonCmd, [taskScriptPath, "create", "grok task", "--description", "regression fixture", "--slug", "grok-task", "--assignee", "test-dev"],
       { cwd: tmpDir, encoding: "utf-8", env: sessionEnv() },
     );
 
@@ -7159,8 +7124,7 @@ print(json.dumps({
     setupTaskRepo();
     fs.mkdirSync(path.join(tmpDir, ".kimi-code"), { recursive: true });
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
-    execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} create "kimi task" --description "regression fixture" --slug kimi-task --assignee test-dev`,
+    execFileSync(pythonCmd, [taskScriptPath, "create", "kimi task", "--description", "regression fixture", "--slug", "kimi-task", "--assignee", "test-dev"],
       { cwd: tmpDir, encoding: "utf-8", env: sessionEnv() },
     );
 
@@ -7182,8 +7146,7 @@ print(json.dumps({
     setupTaskRepo();
     fs.mkdirSync(path.join(tmpDir, ".dsh"), { recursive: true });
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
-    execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} create "dsh task" --description "dsh jsonl seed" --slug dsh-task --assignee test-dev`,
+    execFileSync(pythonCmd, [taskScriptPath, "create", "dsh task", "--description", "dsh jsonl seed", "--slug", "dsh-task", "--assignee", "test-dev"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -7211,8 +7174,7 @@ print(json.dumps({
     fs.mkdirSync(path.join(tmpDir, ".codex"), { recursive: true });
     writeConfigYaml("codex:\n  dispatch_mode: inline\n");
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
-    execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} create "codex inline task" --description "regression fixture" --slug codex-inline-task --assignee test-dev`,
+    execFileSync(pythonCmd, [taskScriptPath, "create", "codex inline task", "--description", "regression fixture", "--slug", "codex-inline-task", "--assignee", "test-dev"],
       { cwd: tmpDir, encoding: "utf-8" },
     );
 
@@ -7236,8 +7198,7 @@ print(json.dumps({
       "codex:\n  dispatch_mode: sub-agent  # opt into trellis-* sub-agents\n",
     );
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
-    execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} create "codex subagent task" --description "regression fixture" --slug codex-subagent-task --assignee test-dev`,
+    execFileSync(pythonCmd, [taskScriptPath, "create", "codex subagent task", "--description", "regression fixture", "--slug", "codex-subagent-task", "--assignee", "test-dev"],
       { cwd: tmpDir, encoding: "utf-8" },
     );
 
@@ -7262,8 +7223,7 @@ print(json.dumps({
     let threw = false;
     let stderr = "";
     try {
-      execSync(
-        `${pythonCmd} ${JSON.stringify(taskScriptPath)} init-context .trellis/tasks/issue-106 fullstack`,
+      execFileSync(pythonCmd, [taskScriptPath, "init-context", ".trellis/tasks/issue-106", "fullstack"],
         { cwd: tmpDir, encoding: "utf-8" },
       );
     } catch (err) {
@@ -7309,7 +7269,7 @@ print(len(entries))
 `;
     const probePath = path.join(tmpDir, "probe.py");
     fs.writeFileSync(probePath, probeScript, "utf-8");
-    const result = execSync(`${pythonCmd} ${JSON.stringify(probePath)}`, {
+    const result = execFileSync(pythonCmd, [probePath], {
       cwd: tmpDir,
       encoding: "utf-8",
       stdio: ["pipe", "pipe", "pipe"],
@@ -7321,8 +7281,7 @@ print(len(entries))
     setupTaskRepo();
     fs.mkdirSync(path.join(tmpDir, ".claude"), { recursive: true });
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
-    execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} create "seed-only" --description "regression fixture" --slug seed-only-task --assignee test-dev`,
+    execFileSync(pythonCmd, [taskScriptPath, "create", "seed-only", "--description", "regression fixture", "--slug", "seed-only-task", "--assignee", "test-dev"],
       { cwd: tmpDir, encoding: "utf-8" },
     );
     const taskDir = fs
@@ -7592,8 +7551,7 @@ print(len(entries))
     setupTaskRepo();
     fs.mkdirSync(path.join(tmpDir, ".claude"), { recursive: true });
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
-    execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} create "seed-list" --description "regression fixture" --slug seed-list-task --assignee test-dev`,
+    execFileSync(pythonCmd, [taskScriptPath, "create", "seed-list", "--description", "regression fixture", "--slug", "seed-list-task", "--assignee", "test-dev"],
       { cwd: tmpDir, encoding: "utf-8" },
     );
     const taskDir = fs
@@ -7602,8 +7560,7 @@ print(len(entries))
     expect(taskDir).toBeDefined();
     const relTaskDir = path.posix.join(".trellis", "tasks", taskDir as string);
 
-    const result = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} list-context ${relTaskDir}`,
+    const result = execFileSync(pythonCmd, [taskScriptPath, "list-context", relTaskDir],
       { cwd: tmpDir, encoding: "utf-8" },
     );
     // Sentinel message proves the seed-detection branch ran.
@@ -7868,10 +7825,12 @@ print(len(entries))
       "result = {'M': mod._strip_breadcrumb_tag_blocks(matched), 'X': mod._strip_breadcrumb_tag_blocks(mismatched), 'N': mod._strip_breadcrumb_tag_blocks(nested_orphan)}",
       "print(json.dumps(result))",
     ].join("; ");
-    const output = execSync(`${pythonCmd} -c ${JSON.stringify(probe)}`, {
+    const probeResult = spawnSync(pythonCmd, ["-c", probe], {
       cwd: tmpDir,
       encoding: "utf-8",
     });
+    expect(probeResult.status, probeResult.stderr).toBe(0);
+    const output = probeResult.stdout;
     const lastLine = output
       .split("\n")
       .filter((l) => l.startsWith("{"))
@@ -7906,8 +7865,7 @@ print(len(entries))
       "scripts",
       "get_context.py",
     );
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(contextScript)} --mode phase`,
+    const output = execFileSync(pythonCmd, [contextScript, "--mode", "phase"],
       { cwd: tmpDir, encoding: "utf-8" },
     );
 
@@ -7937,8 +7895,7 @@ print(len(entries))
       "scripts",
       "get_context.py",
     );
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(contextScript)} --mode phase --platform codex`,
+    const output = execFileSync(pythonCmd, [contextScript, "--mode", "phase", "--platform", "codex"],
       { cwd: tmpDir, encoding: "utf-8" },
     );
 
@@ -7963,8 +7920,7 @@ print(len(entries))
       "scripts",
       "get_context.py",
     );
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(contextScript)} --mode phase --platform pi`,
+    const output = execFileSync(pythonCmd, [contextScript, "--mode", "phase", "--platform", "pi"],
       { cwd: tmpDir, encoding: "utf-8" },
     );
 
@@ -7989,8 +7945,7 @@ print(len(entries))
       "scripts",
       "get_context.py",
     );
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(contextScript)} --mode phase --step 2.1 --platform codex`,
+    const output = execFileSync(pythonCmd, [contextScript, "--mode", "phase", "--step", "2.1", "--platform", "codex"],
       { cwd: tmpDir, encoding: "utf-8" },
     );
 
@@ -8018,8 +7973,7 @@ print(len(entries))
       "scripts",
       "get_context.py",
     );
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(contextScript)} --mode phase --step 2.1 --platform pi`,
+    const output = execFileSync(pythonCmd, [contextScript, "--mode", "phase", "--step", "2.1", "--platform", "pi"],
       { cwd: tmpDir, encoding: "utf-8" },
     );
 
@@ -8045,8 +7999,7 @@ print(len(entries))
       "scripts",
       "get_context.py",
     );
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(contextScript)} --mode phase --platform kilo`,
+    const output = execFileSync(pythonCmd, [contextScript, "--mode", "phase", "--platform", "kilo"],
       { cwd: tmpDir, encoding: "utf-8" },
     );
 
@@ -8377,8 +8330,7 @@ print(len(entries))
       "scripts",
       "get_context.py",
     );
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(contextScript)} --mode phase --step 2.1 --platform codex`,
+    const output = execFileSync(pythonCmd, [contextScript, "--mode", "phase", "--step", "2.1", "--platform", "codex"],
       { cwd: tmpDir, encoding: "utf-8" },
     );
 
@@ -8420,7 +8372,7 @@ print(len(entries))
         "print(json.dumps(result))",
       ].join("\n"),
     );
-    const output = execSync(`${pythonCmd} ${JSON.stringify(probePath)}`, {
+    const output = execFileSync(pythonCmd, [probePath], {
       cwd: tmpDir,
       encoding: "utf-8",
     });
@@ -8474,7 +8426,7 @@ print(len(entries))
         "print(json.dumps(parsed))",
       ].join("\n"),
     );
-    const output = execSync(`${pythonCmd} ${JSON.stringify(probePath)}`, {
+    const output = execFileSync(pythonCmd, [probePath], {
       cwd: tmpDir,
       encoding: "utf-8",
     });
@@ -8511,7 +8463,7 @@ print(len(entries))
         "print(json.dumps(result))",
       ].join("\n"),
     );
-    const output = execSync(`${pythonCmd} ${JSON.stringify(probePath)}`, {
+    const output = execFileSync(pythonCmd, [probePath], {
       cwd: tmpDir,
       encoding: "utf-8",
     });
@@ -8543,8 +8495,7 @@ print(len(entries))
     writeTrellisScripts();
     writeProjectFile(path.join(".trellis", "workflow.md"), workflowMdTemplate);
 
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(path.join(tmpDir, ".trellis", "scripts", "get_context.py"))} --mode phase --step 2.1 --platform dsh`,
+    const output = execFileSync(pythonCmd, [path.join(tmpDir, ".trellis", "scripts", "get_context.py"), "--mode", "phase", "--step", "2.1", "--platform", "dsh"],
       { cwd: tmpDir, encoding: "utf-8", env: sessionEnv() },
     );
 
@@ -8628,8 +8579,7 @@ print(len(entries))
     setupTaskRepo();
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
 
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} list --json`,
+    const output = execFileSync(pythonCmd, [taskScriptPath, "list", "--json"],
       { cwd: tmpDir, encoding: "utf-8", env: sessionEnv() },
     );
 
@@ -8673,8 +8623,7 @@ print(len(entries))
     setupTaskRepo();
     const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
 
-    execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} start ${JSON.stringify(".trellis/tasks/issue-106")}`,
+    execFileSync(pythonCmd, [taskScriptPath, "start", ".trellis/tasks/issue-106"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -8682,8 +8631,7 @@ print(len(entries))
       },
     );
 
-    const output = execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} current --json`,
+    const output = execFileSync(pythonCmd, [taskScriptPath, "current", "--json"],
       {
         cwd: tmpDir,
         encoding: "utf-8",
@@ -8711,40 +8659,42 @@ print(len(entries))
 
     // Simulate a bare "origin" remote whose default branch is main, while
     // the local checkout stays on a feature branch (#399 item 1 repro).
-    const remotePath = path.join(tmpDir, "..", "origin-bare.git");
-    execSync(`git init -q --bare ${JSON.stringify(remotePath)}`, {
-      cwd: tmpDir,
-    });
-    execSync("git branch -m feature/some-work main", { cwd: tmpDir });
-    execSync(`git remote add origin ${JSON.stringify(remotePath)}`, {
-      cwd: tmpDir,
-    });
-    execSync("git push -q origin main", { cwd: tmpDir });
-    execSync(
-      `git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main`,
-      { cwd: tmpDir },
-    );
-    execSync("git checkout -q -b feature/some-work", { cwd: tmpDir });
+    const remoteDir = fs.mkdtempSync(path.join(os.tmpdir(), "trellis-origin-"));
+    const remotePath = path.join(remoteDir, "origin-bare.git");
+    try {
+      execSync(`git init -q --bare ${JSON.stringify(remotePath)}`, {
+        cwd: tmpDir,
+      });
+      execSync("git branch -m feature/some-work main", { cwd: tmpDir });
+      execSync(`git remote add origin ${JSON.stringify(remotePath)}`, {
+        cwd: tmpDir,
+      });
+      execSync("git push -q origin main", { cwd: tmpDir });
+      execSync(
+        `git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main`,
+        { cwd: tmpDir },
+      );
+      execSync("git checkout -q -b feature/some-work", { cwd: tmpDir });
 
-    const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
-    execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} create "base branch test" --description "regression fixture" --slug base-branch-test --assignee test-dev --no-start`,
-      { cwd: tmpDir, encoding: "utf-8", env: sessionEnv() },
-    );
+      const taskScriptPath = path.join(tmpDir, ".trellis", "scripts", "task.py");
+      execFileSync(pythonCmd, [taskScriptPath, "create", "base branch test", "--description", "regression fixture", "--slug", "base-branch-test", "--assignee", "test-dev", "--no-start"],
+        { cwd: tmpDir, encoding: "utf-8", env: sessionEnv() },
+      );
 
-    const taskDir = fs
-      .readdirSync(path.join(tmpDir, ".trellis", "tasks"))
-      .find((d) => d.includes("base-branch-test"));
-    expect(taskDir).toBeDefined();
-    const taskJson = JSON.parse(
-      fs.readFileSync(
-        path.join(tmpDir, ".trellis", "tasks", taskDir as string, "task.json"),
-        "utf-8",
-      ),
-    ) as { base_branch: string };
-    expect(taskJson.base_branch).toBe("main");
-
-    fs.rmSync(remotePath, { recursive: true, force: true });
+      const taskDir = fs
+        .readdirSync(path.join(tmpDir, ".trellis", "tasks"))
+        .find((d) => d.includes("base-branch-test"));
+      expect(taskDir).toBeDefined();
+      const taskJson = JSON.parse(
+        fs.readFileSync(
+          path.join(tmpDir, ".trellis", "tasks", taskDir as string, "task.json"),
+          "utf-8",
+        ),
+      ) as { base_branch: string };
+      expect(taskJson.base_branch).toBe("main");
+    } finally {
+      fs.rmSync(remoteDir, { recursive: true, force: true });
+    }
   });
 
   it("[issue-399.1] task.py create falls back to the checked-out branch when no default branch resolves", () => {
@@ -10056,7 +10006,7 @@ describe("regression: parse_simple_yaml uses _unquote not greedy strip (0.3.8)",
 describe("regression: parse_simple_yaml Python execution (0.3.8)", () => {
   // trellis_config.py imports nothing from the package (hooks load it as a
   // single file), so it runs standalone as-is — no source extraction needed.
-  const pythonCmd = process.platform === "win32" ? "python" : "python3";
+  const pythonCmd = PYTHON_CMD;
   let tmpDir: string;
 
   beforeEach(() => {
@@ -10929,7 +10879,7 @@ describe("regression: session-start.py f-string Python <=3.11 compat (0.5.2)", (
       // regex test above is the primary gate. On macOS system Python 3.9 or
       // any CI runner with python3 < 3.12 this is a hard catch.
       const r = spawnSync(
-        "python3",
+        PYTHON_CMD,
         [
           "-c",
           `import ast,sys; ast.parse(open(sys.argv[1], encoding='utf-8').read()); print('OK')`,
@@ -11385,7 +11335,7 @@ describe("regression: configSectionsAdded (issue-codex-dispatch-mode)", () => {
 
 describe("regression: safe auto-commit when .trellis/ is gitignored (0.5.10 → 0.5.11)", () => {
   let tmpDir: string;
-  const pyCmd = process.platform === "win32" ? "python" : "python3";
+  const pyCmd = PYTHON_CMD;
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "trellis-safe-commit-"));
@@ -11789,7 +11739,7 @@ describe("regression: safe auto-commit when .trellis/ is gitignored (0.5.10 → 
 
 describe("regression: bounded index.lock retry on archive auto-commit", () => {
   let tmpDir: string;
-  const pyCmd = process.platform === "win32" ? "python" : "python3";
+  const pyCmd = PYTHON_CMD;
   const taskName = "issue-lock";
 
   beforeEach(() => {
@@ -12137,7 +12087,7 @@ describe("regression: task.py rename rewrites every reference in one pass", () =
   // name, task.json identity fields, parent/children back-references, jsonl
   // context paths), and a partial hand-rename left dangling references that
   // preflight gates reject later.
-  const pyCmd = process.platform === "win32" ? "python" : "python3";
+  const pyCmd = PYTHON_CMD;
   const pad = (n: number): string => String(n).padStart(2, "0");
   const now = new Date();
   const datePrefix = `${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
@@ -12442,7 +12392,7 @@ describe("regression: a linked worktree inherits developer identity", () => {
   // fresh `git worktree add` used to start with no identity at all and every
   // task.py command failed with "No developer set" until init_developer.py was
   // re-run per worktree — which blocks worktree-per-worker parallel runs.
-  const pyCmd = process.platform === "win32" ? "python" : "python3";
+  const pyCmd = PYTHON_CMD;
   const pad = (n: number): string => String(n).padStart(2, "0");
   const now = new Date();
   const datePrefix = `${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;

@@ -14,6 +14,13 @@ import { AI_TOOLS } from "../src/types/ai-tools.js";
 import {
   PLATFORM_IDS,
 } from "../src/configurators/index.js";
+import { findPython } from "./utils/python.js";
+
+let cachedPythonCmd: string | undefined;
+function getPythonCmd(): string {
+  cachedPythonCmd ??= findPython() ?? "python3";
+  return cachedPythonCmd;
+}
 
 const COMMANDER_RESERVED_FLAGS = ["help", "version", "V", "h"];
 
@@ -327,7 +334,7 @@ describe("every platform resolves to a marker label workflow.md uses", () => {
     // execFileSync, not execSync: the probe is multi-line, and going through a
     // shell would turn its newlines into literal backslash-n.
     const raw = execFileSync(
-      process.env.PYTHON_CMD || "python3",
+      getPythonCmd(),
       ["-c", probe, JSON.stringify(flags)],
       { encoding: "utf-8" },
     );
