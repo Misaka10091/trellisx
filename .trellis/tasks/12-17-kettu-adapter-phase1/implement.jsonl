@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/cli/backend/trellis-core-sdk.md", "reason": "Defines zero-dependency core/CLI package boundary, subpath exports, and import rules"}
+{"file": ".trellis/spec/cli/backend/spec-injection.md", "reason": "Authoritative contract for frontmatter parsing, glob matching, specificity sorting, and spec injection hooks"}
+{"file": ".trellis/spec/cli/backend/commands-workflow.md", "reason": "Contract for workflow-resolver bundled templates, hash ownership, and workflow switching"}
+{"file": ".trellis/spec/cli/backend/workflow-state-contract.md", "reason": "Contract for [workflow-state:STATUS] breadcrumb blocks and hook lifecycle"}
+{"file": ".trellis/spec/cli/backend/filesystem-safety.md", "reason": "Atomic write rules, path chokepoint validation, and dogfood twin sync requirements"}
+{"file": ".trellis/spec/cli/backend/script-conventions.md", "reason": "Python 3.9+ standards for .trellis/scripts and shared-hooks"}
+{"file": ".trellis/spec/cli/unit-test/conventions.md", "reason": "Testing conventions for core and CLI unit/integration tests"}

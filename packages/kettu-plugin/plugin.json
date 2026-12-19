@@ -1,0 +1,11 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "trellis-kettu",
+  "version": "0.7.0",
+  "description": "Trellis x Kettu collaboration plugin (content-only Tier 1, no MCP): a format 2 workflow with planning, implementation, and independent review roles plus a skill driven by the native trellis CLI.",
+  "extensions": {
+    "sh.kettu": {
+      "format": 1
+    }
+  }
+}

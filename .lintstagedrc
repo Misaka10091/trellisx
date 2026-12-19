@@ -1,0 +1,3 @@
+{
+  "packages/cli/src/**/*.ts": ["pnpm --filter @misaka10091/kettu-trellis exec eslint --fix", "pnpm --filter @misaka10091/kettu-trellis exec prettier --write"]
+}

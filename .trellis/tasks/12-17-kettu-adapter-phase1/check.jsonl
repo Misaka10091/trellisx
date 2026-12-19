@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/cli/backend/quality-guidelines.md", "reason": "Code standards and forbidden patterns for quality review"}
+{"file": ".trellis/spec/cli/backend/trellis-core-sdk.md", "reason": "Verify zero runtime deps in core and public subpath-only imports in CLI"}
+{"file": ".trellis/spec/cli/backend/filesystem-safety.md", "reason": "Verify atomic writes, path traversal defense, and template-to-live twin sync"}
+{"file": ".trellis/spec/cli/backend/spec-injection.md", "reason": "Verify TS spec matcher parity with spec_match.py and hook isolation semantics"}
+{"file": ".trellis/spec/cli/backend/workflow-state-contract.md", "reason": "Verify kettu workflow blocks and TRELLIS_DISABLE_WORKFLOW_STATE behavior"}
+{"file": ".trellis/spec/cli/unit-test/conventions.md", "reason": "Verify test coverage completeness for new pure logic and integration paths"}
