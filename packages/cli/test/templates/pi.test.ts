@@ -513,6 +513,176 @@ describe("pi templates", () => {
     );
   });
 
+  it("supports Pi host auto-routing, TRELLIS_WORKFLOW, routing switch and native suppression", () => {
+    const root = createMinimalTrellisRoot();
+    const workflowsDir = join(root, ".trellis", "workflows");
+    mkdirSync(workflowsDir, { recursive: true });
+    const writeWorkflow = (id: string, marker: string) =>
+      writeFileSync(
+        join(workflowsDir, `${id}.md`),
+        [
+          "[workflow-state:no_task]",
+          marker,
+          "[/workflow-state:no_task]",
+          "[workflow-state:in_progress]",
+          marker,
+          "[/workflow-state:in_progress]",
+          "",
+        ].join("\n"),
+      );
+    writeWorkflow("kettu", "KETTU WORKFLOW");
+    writeWorkflow("envwf", "ENV WORKFLOW");
+
+    const runWith = (extraEnv: NodeJS.ProcessEnv, key: string | null = null) =>
+      loadExtensionInternals(root, {
+        KETTU_MCP_SESSION: "",
+        TRELLIS_WORKFLOW: "",
+        TRELLIS_HOST_WORKFLOW_ROUTING: "",
+        ...extraEnv,
+      }).workflowBreadcrumbForTest(root, key);
+
+    expect(runWith({ KETTU_MCP_SESSION: "1" })).toContain("KETTU WORKFLOW");
+    expect(runWith({ KETTU_MCP_SESSION: "true" })).toContain("No active task. First classify");
+    expect(runWith({ KETTU_MCP_SESSION: "1", TRELLIS_WORKFLOW: "envwf" })).toContain("ENV WORKFLOW");
+    expect(runWith({ KETTU_MCP_SESSION: "1", TRELLIS_WORKFLOW: "native" })).toContain(
+      "No active task. First classify",
+    );
+    expect(runWith({ KETTU_MCP_SESSION: "1", TRELLIS_HOST_WORKFLOW_ROUTING: "0" })).toContain(
+      "No active task. First classify",
+    );
+
+    writeFileSync(join(root, ".trellis", "config.yaml"), "host_workflow_routing: false\n");
+    expect(runWith({ KETTU_MCP_SESSION: "1" })).toContain("No active task. First classify");
+    expect(runWith({ KETTU_MCP_SESSION: "1", TRELLIS_HOST_WORKFLOW_ROUTING: "on" })).toContain(
+      "KETTU WORKFLOW",
+    );
+
+    // M1/m1 matrix: strict env boolean tokens + YAML spaced/quoted scalar
+    writeFileSync(join(root, ".trellis", "config.yaml"), "host_workflow_routing: false\n");
+    expect(runWith({ KETTU_MCP_SESSION: "1", TRELLIS_HOST_WORKFLOW_ROUTING: "invalid" })).toContain(
+      "No active task. First classify",
+    );
+    expect(runWith({ KETTU_MCP_SESSION: "1", TRELLIS_HOST_WORKFLOW_ROUTING: "YeS" })).toContain(
+      "KETTU WORKFLOW",
+    );
+    writeFileSync(join(root, ".trellis", "config.yaml"), "host_workflow_routing: true\n");
+    expect(runWith({ KETTU_MCP_SESSION: "1", TRELLIS_HOST_WORKFLOW_ROUTING: '"0"' })).toContain(
+      "KETTU WORKFLOW",
+    );
+    expect(runWith({ KETTU_MCP_SESSION: "1", TRELLIS_HOST_WORKFLOW_ROUTING: "0 # off" })).toContain(
+      "KETTU WORKFLOW",
+    );
+    writeWorkflow("native", "NATIVE WORKFLOW");
+    writeFileSync(
+      join(root, ".trellis", "config.yaml"),
+      'default_workflow : " native " # spaced key\n',
+    );
+    expect(runWith({ KETTU_MCP_SESSION: "1" })).toContain("NATIVE WORKFLOW");
+  });
+
+  it("supports linked git worktree fallback and rejects symlinked workflow library entries in Pi", () => {
+    const mainRoot = createMinimalTrellisRoot();
+    const wtRoot = createMinimalTrellisRoot();
+    const outside = mkdtempSync(join(tmpdir(), "trellis-pi-outside-"));
+    try {
+      const writeWf = (base: string, id: string, marker: string) => {
+        const dir = join(base, ".trellis", "workflows");
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(
+          join(dir, `${id}.md`),
+          `[workflow-state:no_task]\n${marker}\n[/workflow-state:no_task]\n`,
+        );
+      };
+
+      const mainGit = join(mainRoot, ".git");
+      const wtGitEntry = join(mainGit, "worktrees", "wt1");
+      mkdirSync(wtGitEntry, { recursive: true });
+      writeFileSync(join(mainGit, "HEAD"), "ref: refs/heads/main\n");
+      writeFileSync(join(wtGitEntry, "commondir"), "../..\n");
+      writeFileSync(join(wtGitEntry, "gitdir"), `${join(wtRoot, ".git")}\n`);
+      writeFileSync(join(wtRoot, ".git"), `gitdir: ${wtGitEntry}\n`);
+
+      const runWith = (extraEnv: NodeJS.ProcessEnv) =>
+        loadExtensionInternals(wtRoot, {
+          KETTU_MCP_SESSION: "",
+          TRELLIS_WORKFLOW: "",
+          TRELLIS_HOST_WORKFLOW_ROUTING: "",
+          ...extraEnv,
+        }).workflowBreadcrumbForTest(wtRoot, null);
+
+      // 1. Main-worktree-only kettu.md
+      writeWf(mainRoot, "kettu", "MAIN KETTU");
+      expect(runWith({ KETTU_MCP_SESSION: "1" })).toContain("MAIN KETTU");
+
+      // 2. Main-worktree .developer workflow=native suppresses host auto-routing
+      writeFileSync(join(mainRoot, ".trellis", ".developer"), "name=dev\nworkflow=native\n");
+      expect(runWith({ KETTU_MCP_SESSION: "1" })).toContain("No active task. First classify");
+
+      // 3. Current worktree overrides main worktree (.developer + variant)
+      writeFileSync(join(wtRoot, ".trellis", ".developer"), "name=dev\nworkflow=kettu\n");
+      writeWf(wtRoot, "kettu", "WT KETTU");
+      expect(runWith({ KETTU_MCP_SESSION: "1" })).toContain("WT KETTU");
+
+      // 4. Symlink protections (dir, file, dangling, main-worktree file)
+      const outsideDir = join(outside, "wfs");
+      mkdirSync(outsideDir, { recursive: true });
+      writeFileSync(
+        join(outsideDir, "kettu.md"),
+        "[workflow-state:no_task]\nOUTSIDE DIR\n[/workflow-state:no_task]\n",
+      );
+      const outsideFile = join(outside, "kettu.md");
+      writeFileSync(
+        outsideFile,
+        "[workflow-state:no_task]\nOUTSIDE FILE\n[/workflow-state:no_task]\n",
+      );
+
+      rmSync(join(wtRoot, ".trellis", ".developer"), { force: true });
+      rmSync(join(mainRoot, ".trellis", ".developer"), { force: true });
+      rmSync(join(mainRoot, ".trellis", "workflows", "kettu.md"), { force: true });
+
+      const dirLinkType = process.platform === "win32" ? "junction" : "dir";
+      const trySymlinkFile = (target: string, linkPath: string): boolean => {
+        try {
+          symlinkSync(target, linkPath, "file");
+          return true;
+        } catch (err) {
+          if (["EPERM", "EACCES"].includes((err as NodeJS.ErrnoException).code ?? "")) {
+            return false;
+          }
+          throw err;
+        }
+      };
+
+      rmSync(join(wtRoot, ".trellis", "workflows"), { recursive: true, force: true });
+      symlinkSync(outsideDir, join(wtRoot, ".trellis", "workflows"), dirLinkType);
+      expect(runWith({ KETTU_MCP_SESSION: "1" })).toContain("No active task. First classify");
+
+      rmSync(join(wtRoot, ".trellis", "workflows"), { recursive: true, force: true });
+      mkdirSync(join(wtRoot, ".trellis", "workflows"), { recursive: true });
+      if (trySymlinkFile(outsideFile, join(wtRoot, ".trellis", "workflows", "kettu.md"))) {
+        expect(runWith({ KETTU_MCP_SESSION: "1" })).toContain("No active task. First classify");
+      }
+
+      rmSync(join(wtRoot, ".trellis", "workflows", "kettu.md"), { force: true });
+      if (trySymlinkFile(join(outside, "missing.md"), join(wtRoot, ".trellis", "workflows", "kettu.md"))) {
+        expect(runWith({ KETTU_MCP_SESSION: "1" })).toContain("No active task. First classify");
+      }
+
+      rmSync(join(wtRoot, ".trellis", "workflows", "kettu.md"), { force: true });
+      if (trySymlinkFile(outsideFile, join(mainRoot, ".trellis", "workflows", "kettu.md"))) {
+        expect(runWith({ KETTU_MCP_SESSION: "1" })).toContain("No active task. First classify");
+      }
+
+      rmSync(join(mainRoot, ".trellis", "workflows"), { recursive: true, force: true });
+      symlinkSync(outsideDir, join(mainRoot, ".trellis", "workflows"), dirLinkType);
+      expect(runWith({ KETTU_MCP_SESSION: "1" })).toContain("No active task. First classify");
+    } finally {
+      rmSync(mainRoot, { recursive: true, force: true });
+      rmSync(wtRoot, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
   it("delivers task context changes as persisted messages, not systemPrompt churn", () => {
     const root = createMinimalTrellisRoot();
     const { trellisExtension } = loadExtensionInternals(root);

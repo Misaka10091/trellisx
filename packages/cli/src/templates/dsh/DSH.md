@@ -16,7 +16,7 @@ review roles, and exposes a stable `DSH_SESSION_ID` to every managed shell.
 ## Quick start
 
 ```bash
-trellis init --dsh -u your-name
+trellisx init --dsh -u your-name
 dsh web        # or: dsh --profile headless "start a Trellis task for ..."
 ```
 
@@ -70,7 +70,7 @@ from the shell's own session id.
 ## Notes
 
 - Generated Python commands use `python3` in source templates and are rendered
-  to the detected Windows launcher during `trellis init` / `trellis update`.
+  to the detected Windows launcher during `trellisx init` / `trellisx update`.
 - Role dispatch prompts start with `Active task: <task path>`. This exact task
   path is the child's primary context source; children must not guess globally.
 - Each `dsh --profile headless` invocation creates a fresh DSH session. Do not

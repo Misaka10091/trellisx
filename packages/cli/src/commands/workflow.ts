@@ -29,6 +29,7 @@ import chalk from "chalk";
 import inquirer from "inquirer";
 
 import { DIR_NAMES, PATHS } from "../constants/paths.js";
+import { CLI_BIN_NAME } from "../constants/version.js";
 import { collectMissingAgents } from "../utils/agent-refs.js";
 import { replacePythonCommandLiterals } from "../configurators/shared.js";
 import {
@@ -46,6 +47,10 @@ import {
   type WorkflowTemplateListing,
 } from "../utils/workflow-resolver.js";
 import { writeFileAtomic } from "../utils/atomic-write.js";
+import {
+  UnsafeWorkflowLibraryPathError,
+  resolveSafeWorkflowLibraryTarget,
+} from "../utils/workflow-library.js";
 
 export interface WorkflowCommandOptions {
   template?: string;
@@ -355,19 +360,38 @@ async function saveWorkflowToLibrary(
     throw err;
   }
 
-  const libDir = workflowsLibraryDir(cwd);
-  const destPath = path.join(libDir, `${id}.md`);
-  const destRel = `${WORKFLOWS_LIB_REL}/${id}.md`;
-  if (fs.existsSync(destPath) && !options.force) {
-    throw new WorkflowCommandError(
-      `${destRel} already exists. Re-run with --force to overwrite.`,
-    );
+  let target;
+  try {
+    target = resolveSafeWorkflowLibraryTarget(cwd, id);
+  } catch (err) {
+    if (err instanceof UnsafeWorkflowLibraryPathError) {
+      throw new WorkflowCommandError(err.message);
+    }
+    throw err;
   }
-  if (!fs.existsSync(libDir)) {
-    fs.mkdirSync(libDir, { recursive: true });
+
+  const destRel = `${WORKFLOWS_LIB_REL}/${id}.md`;
+  if (!fs.existsSync(target.workflowsDir)) {
+    fs.mkdirSync(target.workflowsDir, { recursive: true });
   }
   const finalContent = replacePythonCommandLiterals(template.content);
-  fs.writeFileSync(destPath, finalContent, "utf-8");
+  if (options.force) {
+    writeFileAtomic(target.destPath, finalContent);
+  } else {
+    try {
+      fs.writeFileSync(target.destPath, finalContent, {
+        encoding: "utf-8",
+        flag: "wx",
+      });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "EEXIST") {
+        throw new WorkflowCommandError(
+          `${destRel} already exists. Re-run with --force to overwrite.`,
+        );
+      }
+      throw err;
+    }
+  }
   console.log(chalk.green(`  ✓ Saved "${template.id}" to ${destRel}`));
 
   warnAboutMissingMarkers(finalContent, destRel);
@@ -398,7 +422,7 @@ function setPersonalDefaultWorkflow(cwd: string, id: string): void {
   const developerPath = path.join(cwd, PATHS.DEVELOPER_FILE);
   if (!fs.existsSync(developerPath)) {
     throw new WorkflowCommandError(
-      `Cannot set the personal default because ${PATHS.DEVELOPER_FILE} is missing. Run \`trellis init -u <name>\` first.`,
+      `Cannot set the personal default because ${PATHS.DEVELOPER_FILE} is missing. Run \`${CLI_BIN_NAME} init -u <name>\` first.`,
     );
   }
 
@@ -451,7 +475,7 @@ export async function runCreateWorkflowCommand(
   const cwd = process.cwd();
   if (!fs.existsSync(path.join(cwd, DIR_NAMES.WORKFLOW))) {
     throw new WorkflowCommandError(
-      "No .trellis/ directory found. Run `trellis init` first.",
+      `No .trellis/ directory found. Run \`${CLI_BIN_NAME} init\` first.`,
     );
   }
   if (!WORKFLOW_ID_RE.test(id)) {
@@ -489,7 +513,7 @@ export async function runCreateWorkflowCommand(
     !fs.existsSync(path.join(cwd, PATHS.DEVELOPER_FILE))
   ) {
     throw new WorkflowCommandError(
-      `Created ${destRel}, but cannot set the personal default because ${PATHS.DEVELOPER_FILE} is missing. Run \`trellis init -u <name>\` first.`,
+      `Created ${destRel}, but cannot set the personal default because ${PATHS.DEVELOPER_FILE} is missing. Run \`${CLI_BIN_NAME} init -u <name>\` first.`,
     );
   }
 
@@ -522,7 +546,7 @@ export async function runWorkflowCommand(
   const cwd = process.cwd();
   if (!fs.existsSync(path.join(cwd, DIR_NAMES.WORKFLOW))) {
     throw new WorkflowCommandError(
-      "No .trellis/ directory found. Run `trellis init` first.",
+      `No .trellis/ directory found. Run \`${CLI_BIN_NAME} init\` first.`,
     );
   }
 
@@ -602,7 +626,7 @@ function warnAboutMissingAgents(cwd: string, workflowContent: string): void {
       `\n⚠ The selected workflow references .trellis/agents/{${missing.join(",")}}.md, but those files are not on disk.\n`,
     ) +
       chalk.yellow(
-        `  Run \`trellis update\` to backfill the bundled agent definitions, or create them under ${PATHS.AGENTS}/.\n`,
+        `  Run \`${CLI_BIN_NAME} update\` to backfill the bundled agent definitions, or create them under ${PATHS.AGENTS}/.\n`,
       ),
   );
 }

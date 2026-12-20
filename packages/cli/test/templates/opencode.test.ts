@@ -1739,6 +1739,169 @@ describe("opencode inject-workflow-state layered default (parity with Python)", 
     writeFileSync(join(dir, ".trellis", ".developer"), "name=tommy\n");
     expect(await breadcrumb()).toContain("GLOBAL_BREADCRUMB");
   });
+
+  it("supports host auto-routing, TRELLIS_WORKFLOW, routing switch and native suppression", async () => {
+    writeFileSync(join(dir, ".trellis", "workflows", "kettu.md"), noTaskBlock("KETTU_BREADCRUMB"));
+    writeFileSync(join(dir, ".trellis", "workflows", "envwf.md"), noTaskBlock("ENV_BREADCRUMB"));
+    rmSync(join(dir, ".trellis", "workflows", "native.md"), { force: true });
+
+    const saved = {
+      KETTU_MCP_SESSION: process.env.KETTU_MCP_SESSION,
+      TRELLIS_WORKFLOW: process.env.TRELLIS_WORKFLOW,
+      TRELLIS_HOST_WORKFLOW_ROUTING: process.env.TRELLIS_HOST_WORKFLOW_ROUTING,
+    };
+    const setEnv = (next: Record<string, string | undefined>) => {
+      delete process.env.KETTU_MCP_SESSION;
+      delete process.env.TRELLIS_WORKFLOW;
+      delete process.env.TRELLIS_HOST_WORKFLOW_ROUTING;
+      for (const [k, v] of Object.entries(next)) {
+        if (v !== undefined) process.env[k] = v;
+      }
+    };
+    try {
+      setEnv({ KETTU_MCP_SESSION: "1" });
+      expect(await breadcrumb()).toContain("KETTU_BREADCRUMB");
+
+      setEnv({ KETTU_MCP_SESSION: "1", TRELLIS_WORKFLOW: "envwf" });
+      expect(await breadcrumb()).toContain("ENV_BREADCRUMB");
+
+      setEnv({ KETTU_MCP_SESSION: "1", TRELLIS_WORKFLOW: "native" });
+      expect(await breadcrumb()).toContain("GLOBAL_BREADCRUMB");
+
+      setEnv({ KETTU_MCP_SESSION: "1", TRELLIS_HOST_WORKFLOW_ROUTING: "0" });
+      expect(await breadcrumb()).toContain("GLOBAL_BREADCRUMB");
+
+      writeFileSync(join(dir, ".trellis", "config.yaml"), "host_workflow_routing: false\n");
+      setEnv({ KETTU_MCP_SESSION: "1" });
+      expect(await breadcrumb()).toContain("GLOBAL_BREADCRUMB");
+
+      setEnv({ KETTU_MCP_SESSION: "1", TRELLIS_HOST_WORKFLOW_ROUTING: "true" });
+      expect(await breadcrumb()).toContain("KETTU_BREADCRUMB");
+
+      writeFileSync(join(dir, ".trellis", "config.yaml"), "default_workflow: native\n");
+      setEnv({ KETTU_MCP_SESSION: "1" });
+      expect(await breadcrumb()).toContain("GLOBAL_BREADCRUMB");
+
+      // M1/m1 matrix: strict env boolean tokens + YAML spaced/quoted scalar
+      writeFileSync(join(dir, ".trellis", "config.yaml"), "host_workflow_routing: false\n");
+      setEnv({ KETTU_MCP_SESSION: "1", TRELLIS_HOST_WORKFLOW_ROUTING: "invalid" });
+      expect(await breadcrumb()).toContain("GLOBAL_BREADCRUMB");
+      setEnv({ KETTU_MCP_SESSION: "1", TRELLIS_HOST_WORKFLOW_ROUTING: "YeS" });
+      expect(await breadcrumb()).toContain("KETTU_BREADCRUMB");
+
+      writeFileSync(join(dir, ".trellis", "config.yaml"), "host_workflow_routing: true\n");
+      setEnv({ KETTU_MCP_SESSION: "1", TRELLIS_HOST_WORKFLOW_ROUTING: '"0"' });
+      expect(await breadcrumb()).toContain("KETTU_BREADCRUMB");
+      setEnv({ KETTU_MCP_SESSION: "1", TRELLIS_HOST_WORKFLOW_ROUTING: "0 # off" });
+      expect(await breadcrumb()).toContain("KETTU_BREADCRUMB");
+
+      writeFileSync(join(dir, ".trellis", "workflows", "native.md"), noTaskBlock("NATIVE_BREADCRUMB"));
+      writeFileSync(
+        join(dir, ".trellis", "config.yaml"),
+        'default_workflow : " native " # spaced key\n',
+      );
+      setEnv({ KETTU_MCP_SESSION: "1" });
+      expect(await breadcrumb()).toContain("NATIVE_BREADCRUMB");
+    } finally {
+      setEnv(saved);
+    }
+  });
+
+  it("supports linked git worktree fallback and rejects symlinked workflow entries", async () => {
+    const mainDir = setupTrellisProject();
+    const outside = mkdtempSync(join(tmpdir(), "trellis-oc-outside-"));
+    const saved = {
+      KETTU_MCP_SESSION: process.env.KETTU_MCP_SESSION,
+      TRELLIS_WORKFLOW: process.env.TRELLIS_WORKFLOW,
+      TRELLIS_HOST_WORKFLOW_ROUTING: process.env.TRELLIS_HOST_WORKFLOW_ROUTING,
+    };
+    const setEnv = (next: Record<string, string | undefined>) => {
+      delete process.env.KETTU_MCP_SESSION;
+      delete process.env.TRELLIS_WORKFLOW;
+      delete process.env.TRELLIS_HOST_WORKFLOW_ROUTING;
+      for (const [k, v] of Object.entries(next)) {
+        if (v !== undefined) process.env[k] = v;
+      }
+    };
+    try {
+      const mainGit = join(mainDir, ".git");
+      const wtGitEntry = join(mainGit, "worktrees", "wt1");
+      mkdirSync(wtGitEntry, { recursive: true });
+      writeFileSync(join(mainGit, "HEAD"), "ref: refs/heads/main\n");
+      writeFileSync(join(wtGitEntry, "commondir"), "../..\n");
+      writeFileSync(join(wtGitEntry, "gitdir"), `${join(dir, ".git")}\n`);
+      writeFileSync(join(dir, ".git"), `gitdir: ${wtGitEntry}\n`);
+
+      setEnv({ KETTU_MCP_SESSION: "1" });
+
+      // 1. Main-worktree-only kettu.md
+      mkdirSync(join(mainDir, ".trellis", "workflows"), { recursive: true });
+      writeFileSync(join(mainDir, ".trellis", "workflows", "kettu.md"), noTaskBlock("MAIN_KETTU"));
+      expect(await breadcrumb()).toContain("MAIN_KETTU");
+
+      // 2. Main-worktree .developer workflow=native suppresses host auto-routing
+      rmSync(join(dir, ".trellis", "workflows", "native.md"), { force: true });
+      rmSync(join(mainDir, ".trellis", "workflows", "native.md"), { force: true });
+      writeFileSync(join(mainDir, ".trellis", ".developer"), "name=dev\nworkflow=native\n");
+      expect(await breadcrumb()).toContain("GLOBAL_BREADCRUMB");
+
+      // 3. Current worktree overrides main worktree
+      writeFileSync(join(dir, ".trellis", ".developer"), "name=dev\nworkflow=kettu\n");
+      writeFileSync(join(dir, ".trellis", "workflows", "kettu.md"), noTaskBlock("WT_KETTU"));
+      expect(await breadcrumb()).toContain("WT_KETTU");
+
+      // 4. Symlink protections (dir/junction, file, dangling, main-worktree dir/file)
+      const dirLinkType = process.platform === "win32" ? "junction" : "dir";
+      const trySymlinkFile = (target: string, linkPath: string): boolean => {
+        try {
+          symlinkSync(target, linkPath, "file");
+          return true;
+        } catch (err) {
+          if (["EPERM", "EACCES"].includes((err as NodeJS.ErrnoException).code ?? "")) {
+            return false;
+          }
+          throw err;
+        }
+      };
+      const outsideDir = join(outside, "wfs");
+      mkdirSync(outsideDir, { recursive: true });
+      writeFileSync(join(outsideDir, "kettu.md"), noTaskBlock("OUTSIDE_DIR"));
+      const outsideFile = join(outside, "kettu.md");
+      writeFileSync(outsideFile, noTaskBlock("OUTSIDE_FILE"));
+
+      rmSync(join(dir, ".trellis", ".developer"), { force: true });
+      rmSync(join(mainDir, ".trellis", ".developer"), { force: true });
+      rmSync(join(mainDir, ".trellis", "workflows", "kettu.md"), { force: true });
+
+      rmSync(join(dir, ".trellis", "workflows"), { recursive: true, force: true });
+      symlinkSync(outsideDir, join(dir, ".trellis", "workflows"), dirLinkType);
+      expect(await breadcrumb()).toContain("GLOBAL_BREADCRUMB");
+
+      rmSync(join(dir, ".trellis", "workflows"), { recursive: true, force: true });
+      mkdirSync(join(dir, ".trellis", "workflows"), { recursive: true });
+      if (trySymlinkFile(outsideFile, join(dir, ".trellis", "workflows", "kettu.md"))) {
+        expect(await breadcrumb()).toContain("GLOBAL_BREADCRUMB");
+      }
+
+      rmSync(join(dir, ".trellis", "workflows", "kettu.md"), { force: true });
+      if (trySymlinkFile(join(outside, "missing.md"), join(dir, ".trellis", "workflows", "kettu.md"))) {
+        expect(await breadcrumb()).toContain("GLOBAL_BREADCRUMB");
+      }
+
+      rmSync(join(dir, ".trellis", "workflows", "kettu.md"), { force: true });
+      if (trySymlinkFile(outsideFile, join(mainDir, ".trellis", "workflows", "kettu.md"))) {
+        expect(await breadcrumb()).toContain("GLOBAL_BREADCRUMB");
+      }
+
+      rmSync(join(mainDir, ".trellis", "workflows"), { recursive: true, force: true });
+      symlinkSync(outsideDir, join(mainDir, ".trellis", "workflows"), dirLinkType);
+      expect(await breadcrumb()).toContain("GLOBAL_BREADCRUMB");
+    } finally {
+      setEnv(saved);
+      rmSync(mainDir, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------

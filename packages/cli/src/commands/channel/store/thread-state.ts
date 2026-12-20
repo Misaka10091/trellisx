@@ -2,14 +2,14 @@ export {
   reduceThreads,
   buildThreadAliasResolver,
   collectThreadTimeline,
-} from "@misaka10091/kettu-trellis-core/channel";
+} from "@misaka10091/trellisx-core/channel";
 
 export type {
   ThreadState,
   ThreadAliasResolver,
-} from "@misaka10091/kettu-trellis-core/channel";
+} from "@misaka10091/trellisx-core/channel";
 
-import type { ThreadState } from "@misaka10091/kettu-trellis-core/channel";
+import type { ThreadState } from "@misaka10091/trellisx-core/channel";
 
 export function formatThreadBoard(states: ThreadState[]): string[] {
   if (states.length === 0) return ["(no threads)"];

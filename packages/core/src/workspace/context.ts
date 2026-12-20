@@ -1,5 +1,10 @@
 import path from "node:path";
 
+import {
+  resolveHostAdapter,
+  type HostAdapter,
+  type HostDetectionResult,
+} from "../host/index.js";
 import { directoryEntries, lstatIfPresent, managedPath } from "../internal/project-fs.js";
 import { getSessionActiveTask, getTask, listTasks, type TaskDetails, type TaskSummary } from "../task/store.js";
 import { requireTrellisRoot, type TrellisRoot } from "../task/worktree.js";
@@ -17,10 +22,16 @@ export interface ProjectContextOptions {
   taskRef?: string;
   status?: string;
   env?: NodeJS.ProcessEnv;
+  hostAdapters?: readonly HostAdapter[];
+  fallbackWorkflowContent?: (id: string) => string | null;
+  cliBin?: string;
 }
 
 export interface ProjectContext extends TrellisRoot {
+  host: HostDetectionResult;
+  /** @deprecated Derived from `host.id === "kettu"`. Prefer `host.id`. */
   isKettuHost: boolean;
+  hostHint: string | null;
   developer: string | null;
   effectiveWorkflow: EffectiveWorkflow;
   workflowState: string | null;
@@ -56,16 +67,27 @@ export function getProjectContext(repoRoot: string, options: ProjectContextOptio
   const roots = requireTrellisRoot(repoRoot);
   const root = roots.repoRoot;
   const env = options.env ?? process.env;
+  const { adapter, detection: host } = resolveHostAdapter(env, options.hostAdapters);
+  const hostHint = adapter.formatSessionHint?.(options.cliBin ?? "trellisx") ?? null;
   const contextId = options.contextId ?? env.TRELLIS_CONTEXT_ID?.trim();
   const activeRef = options.taskRef === undefined && contextId
     ? getSessionActiveTask(root, contextId) : null;
   const ref = options.taskRef ?? (activeRef ? path.posix.basename(activeRef) : null);
   const activeTask = ref === null ? null : getTask(root, ref);
-  const effectiveWorkflow = resolveEffectiveWorkflow(root, { taskDir: activeTask?.taskDir });
+  const effectiveWorkflow = resolveEffectiveWorkflow(root, {
+    taskDir: activeTask?.taskDir,
+    env,
+    ...(options.hostAdapters === undefined ? {} : { hostAdapters: options.hostAdapters }),
+    ...(options.fallbackWorkflowContent === undefined
+      ? {}
+      : { fallbackWorkflowContent: options.fallbackWorkflowContent }),
+  });
   const status = options.status ?? activeTask?.status ?? (ref ? "task_error" : "no_task");
   return {
     ...roots,
-    isKettuHost: env.KETTU_MCP_SESSION === "1",
+    host,
+    isKettuHost: host.id === "kettu",
+    hostHint,
     developer: getDeveloper(root, env),
     effectiveWorkflow,
     workflowState: effectiveWorkflow.content === null ? null : extractWorkflowStateBlock(effectiveWorkflow.content, status),

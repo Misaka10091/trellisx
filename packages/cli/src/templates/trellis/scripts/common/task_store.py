@@ -378,7 +378,7 @@ def cmd_create(args: argparse.Namespace) -> int:
         package = resolve_package(repo_root=repo_root)
 
     # Validate --workflow (CLI source: fail-fast on invalid id; a missing
-    # library file only warns — it may be saved later via `trellis workflow --save`)
+    # library file only warns — it may be saved later via `trellisx workflow --save`)
     workflow_id: str | None = getattr(args, "workflow", None)
     if workflow_id:
         if not WORKFLOW_ID_RE.match(workflow_id):
@@ -396,7 +396,7 @@ def cmd_create(args: argparse.Namespace) -> int:
                 colored(
                     f"Warning: {DIR_WORKFLOW}/{DIR_WORKFLOWS}/{workflow_id}.md does not exist yet; "
                     "default workflow resolution is used until it is saved "
-                    "(trellis workflow --save).",
+                    "(trellisx workflow --save).",
                     Colors.YELLOW,
                 ),
                 file=sys.stderr,

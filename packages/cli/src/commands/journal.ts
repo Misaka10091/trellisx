@@ -1,8 +1,11 @@
 import path from "node:path";
 import chalk from "chalk";
 import type { Command } from "commander";
-import { resolveTrellisRoot, type TrellisRoot } from "@misaka10091/kettu-trellis-core/task";
-import { appendJournalEntry } from "@misaka10091/kettu-trellis-core/workspace";
+import {
+  resolveTrellisRoot,
+  type TrellisRoot,
+} from "@misaka10091/trellisx-core/task";
+import { appendJournalEntry } from "@misaka10091/trellisx-core/workspace";
 
 export interface JournalAddCommandOptions {
   title: string;
@@ -49,7 +52,9 @@ export function runJournalAdd(options: JournalAddCommandOptions): void {
     summary: options.summary,
     ...(options.commits === undefined ? {} : { commits: options.commits }),
     ...(options.task === undefined ? {} : { taskRef: options.task }),
-    ...(options.developer === undefined ? {} : { developer: options.developer }),
+    ...(options.developer === undefined
+      ? {}
+      : { developer: options.developer }),
   });
   if (options.json) {
     console.log(JSON.stringify(result, null, 2));
@@ -75,7 +80,10 @@ export function registerJournalCommand(program: Command): void {
     .requiredOption("--summary <summary>", "Journal entry summary (required)")
     .option("--commits <commits>", "Commit references to record")
     .option("--task <slug>", "Related task slug")
-    .option("--developer <name>", "Developer name (default: resolved developer identity)")
+    .option(
+      "--developer <name>",
+      "Developer name (default: resolved developer identity)",
+    )
     .option(
       "--cwd <dir>",
       "Directory to resolve the Trellis checkout from (default: current directory)",

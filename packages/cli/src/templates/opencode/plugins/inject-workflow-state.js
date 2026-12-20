@@ -26,8 +26,8 @@
  *   - task.json malformed or missing status
  */
 
-import { existsSync, readFileSync, statSync } from "fs"
-import { join } from "path"
+import { existsSync, lstatSync, readFileSync, realpathSync } from "fs"
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "path"
 import {
   MESSAGES_TRANSFORM_HOOK,
   latestUserPromptText,
@@ -116,52 +116,180 @@ function promptHasSkipKeyword(text, keyword) {
   return pattern.test(text)
 }
 
-// Per-task workflow selection (mirrors the Python resolver in
+// Per-task and host-aware workflow selection (mirrors the Python resolver in
 // .trellis/scripts/common/workflow_selection.py). Ids are restricted to
 // [A-Za-z0-9_-]+ so a task.json value can never traverse outside
 // .trellis/workflows/.
 const WORKFLOW_ID_RE = /^[A-Za-z0-9_-]+$/
+const NATIVE_WORKFLOW_ID = "native"
+const TRUE_CONFIG_VALUES = new Set(["true", "yes", "1", "on"])
+const FALSE_CONFIG_VALUES = new Set(["false", "no", "0", "off"])
 
-// Map a workflow id to its .trellis/workflows/<id>.md file if valid and
-// present, else "". Shared by every resolution layer. Never throws.
+function readOptionalFile(filePath) {
+  try {
+    return readFileSync(filePath, "utf-8")
+  } catch {
+    return ""
+  }
+}
+
+function parseBoolToken(raw) {
+  if (typeof raw !== "string") return null
+  const normalized = raw.trim().toLowerCase()
+  if (TRUE_CONFIG_VALUES.has(normalized)) return true
+  if (FALSE_CONFIG_VALUES.has(normalized)) return false
+  return null
+}
+
+function parseYamlScalar(raw) {
+  return unquoteYaml(stripInlineComment(raw).trim()).trim()
+}
+
+function readWorkspaceScalar(directory, key) {
+  const pattern = new RegExp(`^${key}\\s*:(.*)$`)
+  let found = null
+  for (const line of readOptionalFile(join(directory, ".trellis", "config.yaml")).split(/\r?\n/)) {
+    const match = pattern.exec(line)
+    if (!match) continue
+    const value = parseYamlScalar(match[1] || "")
+    found = value || null
+  }
+  return found
+}
+
+function isWithinReal(baseReal, targetReal) {
+  const rel = relative(baseReal, targetReal)
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
+}
+
+function realpathSafe(target) {
+  try {
+    return realpathSync(target)
+  } catch {
+    return null
+  }
+}
+
+function linkedMainRoot(root) {
+  const marker = join(root, ".git")
+  let markerStat
+  try {
+    markerStat = lstatSync(marker)
+  } catch {
+    return null
+  }
+  if (!markerStat.isFile() || markerStat.isSymbolicLink()) return null
+  const gitdir = /^gitdir: (.+)$/.exec(readOptionalFile(marker).trimEnd())?.[1]
+  if (!gitdir || gitdir.includes("\0")) return null
+  const adminPath = resolve(root, gitdir)
+  try {
+    if (!lstatSync(adminPath).isDirectory()) return null
+  } catch {
+    return null
+  }
+  const admin = realpathSafe(adminPath)
+  if (!admin) return null
+  const worktrees = dirname(admin)
+  const gitDir = dirname(worktrees)
+  if (basename(worktrees) !== "worktrees" || basename(gitDir) !== ".git") return null
+  const common = readOptionalFile(join(admin, "commondir")).trimEnd()
+  const backlink = readOptionalFile(join(admin, "gitdir")).trimEnd()
+  if (!common || common.includes("\0") || !backlink || backlink.includes("\0")) return null
+  const commonReal = realpathSafe(resolve(admin, common))
+  const backlinkReal = realpathSafe(resolve(admin, backlink))
+  const markerReal = realpathSafe(marker)
+  if (!commonReal || !backlinkReal || !markerReal) return null
+  if (relative(commonReal, gitDir) !== "" || relative(backlinkReal, markerReal) !== "") return null
+  try {
+    if (!lstatSync(join(gitDir, "HEAD")).isFile()) return null
+  } catch {
+    return null
+  }
+  return dirname(gitDir)
+}
+
+function worktreeCheckouts(directory) {
+  const main = linkedMainRoot(directory)
+  return main ? [directory, main] : [directory]
+}
+
+function isHostWorkflowRoutingEnabled(directory) {
+  const parsedEnv = parseBoolToken(process.env.TRELLIS_HOST_WORKFLOW_ROUTING)
+  if (parsedEnv !== null) return parsedEnv
+  const parsedConfig = parseBoolToken(readWorkspaceScalar(directory, "host_workflow_routing"))
+  return parsedConfig ?? true
+}
+
+function detectHostWorkflowId() {
+  return process.env.KETTU_MCP_SESSION === "1" ? "kettu" : ""
+}
+
+function variantInCheckout(checkout, workflowId) {
+  const trellisDir = join(checkout, ".trellis")
+  const trellisReal = realpathSafe(trellisDir)
+  if (!trellisReal) return ""
+
+  const workflowsDir = join(trellisDir, "workflows")
+  let dirStat
+  try {
+    dirStat = lstatSync(workflowsDir)
+  } catch {
+    return ""
+  }
+  if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) return ""
+  const workflowsReal = realpathSafe(workflowsDir)
+  if (!workflowsReal || !isWithinReal(trellisReal, workflowsReal)) return ""
+
+  const candidate = join(workflowsDir, `${workflowId}.md`)
+  let fileStat
+  try {
+    fileStat = lstatSync(candidate)
+  } catch {
+    return ""
+  }
+  if (fileStat.isSymbolicLink() || !fileStat.isFile()) return ""
+  const candidateReal = realpathSafe(candidate)
+  if (!candidateReal || !isWithinReal(workflowsReal, candidateReal)) return ""
+  return candidate
+}
+
+// Map a workflow id to its .trellis/workflows/<id>.md file if valid, safe,
+// and present (checking current worktree first, then main worktree).
 function libraryVariant(directory, workflowId) {
   if (!workflowId || !WORKFLOW_ID_RE.test(workflowId)) return ""
-  const variantPath = join(directory, ".trellis", "workflows", `${workflowId}.md`)
-  try {
-    if (statSync(variantPath).isFile()) return variantPath
-  } catch {
-    // ENOENT etc. — missing variant file.
+  for (const checkout of worktreeCheckouts(directory)) {
+    const found = variantInCheckout(checkout, workflowId)
+    if (found) return found
   }
   return ""
 }
 
+function resolveExplicitWorkflow(directory, rawId, globalPath) {
+  const id = typeof rawId === "string" ? rawId.trim() : ""
+  if (!id || !WORKFLOW_ID_RE.test(id)) return ""
+  const variant = libraryVariant(directory, id)
+  if (variant) return variant
+  if (id === NATIVE_WORKFLOW_ID) return globalPath
+  return ""
+}
+
 // Personal override id from the gitignored .developer file (`workflow=<id>`
-// line). "" when absent/unreadable. Never throws.
+// line), checking current worktree first then main worktree. Never throws.
 function developerWorkflowId(directory) {
-  try {
-    const text = readFileSync(join(directory, ".trellis", ".developer"), "utf-8")
-    for (const line of text.split(/\r?\n/)) {
-      if (line.startsWith("workflow=")) return line.slice("workflow=".length).trim()
+  for (const checkout of worktreeCheckouts(directory)) {
+    for (const line of readOptionalFile(join(checkout, ".trellis", ".developer")).split(/\r?\n/)) {
+      if (line.startsWith("workflow=")) {
+        const value = line.slice("workflow=".length).trim()
+        if (value) return value
+      }
     }
-  } catch {
-    // No .developer / unreadable — no personal override.
   }
   return ""
 }
 
 // Team-shared default id from config.yaml's top-level `default_workflow:` key.
-// Commented lines (starting with '#') are naturally excluded by the anchor.
-// "" when unset/unreadable. Never throws.
-const DEFAULT_WORKFLOW_RE = /^default_workflow:\s*(['"]?)([A-Za-z0-9_-]+)\1\s*(?:#.*)?$/m
 function configDefaultWorkflowId(directory) {
-  try {
-    const text = readFileSync(join(directory, ".trellis", "config.yaml"), "utf-8")
-    const m = text.match(DEFAULT_WORKFLOW_RE)
-    if (m) return m[2]
-  } catch {
-    // No config.yaml / unreadable — no team default.
-  }
-  return ""
+  return readWorkspaceScalar(directory, "default_workflow") || ""
 }
 
 /**
@@ -171,11 +299,16 @@ function configDefaultWorkflowId(directory) {
  * each layer resolves an id to .trellis/workflows/<id>.md and falls through
  * when unset, invalid, or naming a missing file:
  *   1. Per-task pin  — active task's task.json "workflow" (session-bound; a
- *      bad id / missing file warns once on stderr, then falls through).
- *   2. Personal      — .developer `workflow=<id>` (gitignored, per-developer).
- *   3. Team default  — config.yaml `default_workflow` (git-tracked, shared).
- *   4. Global        — .trellis/workflow.md.
- * With neither a pin nor the personal/team keys set, this is the global path.
+ *      bad id / missing non-native file warns once on stderr, then falls through).
+ *   2. Environment   — `TRELLIS_WORKFLOW`.
+ *   3. Personal      — .developer `workflow=<id>` (gitignored, per-developer).
+ *   4. Team default  — config.yaml `default_workflow` (git-tracked, shared).
+ *   5. Host default  — when host routing is enabled (default true; controlled
+ *      by `TRELLIS_HOST_WORKFLOW_ROUTING` then `host_workflow_routing`), e.g.
+ *      `KETTU_MCP_SESSION=1` -> `kettu`.
+ *   6. Global        — .trellis/workflow.md.
+ * In explicit layers 1-4, `"native"` without `.trellis/workflows/native.md`
+ * resolves directly to `.trellis/workflow.md` to suppress host auto-routing.
  * Never throws.
  */
 function resolveWorkflowMd(ctx, directory, platformInput) {
@@ -189,7 +322,7 @@ function resolveWorkflowMd(ctx, directory, platformInput) {
       const taskDir = ctx.resolveTaskDir(active.taskPath)
       if (taskDir) {
         const data = JSON.parse(readFileSync(join(taskDir, "task.json"), "utf-8"))
-        if (data && typeof data.workflow === "string") workflowId = data.workflow
+        if (data && typeof data.workflow === "string") workflowId = data.workflow.trim()
       }
     }
   } catch {
@@ -197,19 +330,36 @@ function resolveWorkflowMd(ctx, directory, platformInput) {
     workflowId = ""
   }
   if (workflowId) {
-    const pinned = libraryVariant(directory, workflowId)
-    if (pinned) return pinned
-    console.error(
-      `Warning: active task selects workflow ${JSON.stringify(workflowId)} but .trellis/workflows/ has no matching file; using default workflow resolution`,
-    )
+    if (!WORKFLOW_ID_RE.test(workflowId)) {
+      console.error(
+        `Warning: active task selects invalid workflow ${JSON.stringify(workflowId)}; using default workflow resolution`,
+      )
+    } else {
+      const pinned = resolveExplicitWorkflow(directory, workflowId, globalPath)
+      if (pinned) return pinned
+      console.error(
+        `Warning: active task selects workflow ${JSON.stringify(workflowId)} but .trellis/workflows/ has no matching file; using default workflow resolution`,
+      )
+    }
   }
 
-  // 2. Personal override, then 3. team default — silent on miss (defaults,
-  // not an explicit per-task choice). 4. Global fallback.
-  const personal = libraryVariant(directory, developerWorkflowId(directory))
-  if (personal) return personal
-  const team = libraryVariant(directory, configDefaultWorkflowId(directory))
-  if (team) return team
+  // 2. Environment, 3. personal override, 4. team default — silent on miss.
+  const envId = typeof process.env.TRELLIS_WORKFLOW === "string" ? process.env.TRELLIS_WORKFLOW : ""
+  for (const candidate of [envId, developerWorkflowId(directory), configDefaultWorkflowId(directory)]) {
+    const resolved = resolveExplicitWorkflow(directory, candidate, globalPath)
+    if (resolved) return resolved
+  }
+
+  // 5. Host auto-routing when enabled.
+  if (isHostWorkflowRoutingEnabled(directory)) {
+    const hostId = detectHostWorkflowId()
+    if (hostId) {
+      const hostVariant = libraryVariant(directory, hostId)
+      if (hostVariant) return hostVariant
+    }
+  }
+
+  // 6. Global fallback.
   return globalPath
 }
 

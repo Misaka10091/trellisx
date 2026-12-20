@@ -49,7 +49,14 @@ interface ProjectContextJson {
   repoRoot: string;
   mainWorktreeRoot: string | null;
   isLinkedWorktree: boolean;
+  host: {
+    id: string;
+    name: string;
+    detectedBy: string | null;
+    defaultWorkflowId: string | null;
+  };
   isKettuHost: boolean;
+  hostHint: string | null;
   developer: string | null;
   effectiveWorkflow: {
     id: string | null;
@@ -324,7 +331,14 @@ describe("native TS CLI", () => {
     expect(context.repoRoot).toBe(root);
     expect(context.mainWorktreeRoot).toBeNull();
     expect(context.isLinkedWorktree).toBe(false);
+    expect(context.host).toEqual({
+      id: "standalone",
+      name: "Standalone",
+      detectedBy: null,
+      defaultWorkflowId: null,
+    });
     expect(context.isKettuHost).toBe(false);
+    expect(context.hostHint).toBeNull();
     expect(context.developer).toBe("fixture-dev");
     expect(context.effectiveWorkflow).toMatchObject({
       id: null,
@@ -351,7 +365,8 @@ describe("native TS CLI", () => {
     expect(human.status, human.stderr).toBe(0);
     expect(human.stdout).toContain("Developer: fixture-dev");
     expect(human.stdout).toContain("Worktree: main");
-    expect(human.stdout).toContain("Kettu host: no");
+    expect(human.stdout).toContain("Host: Standalone");
+    expect(human.stdout).not.toContain("Host: Kettu");
     expect(human.stdout).toContain(
       "Workflow: (default) (global) -> .trellis/workflow.md",
     );
@@ -363,9 +378,49 @@ describe("native TS CLI", () => {
       runCli(root, ["context", "--json"], { KETTU_MCP_SESSION: "1" }).stdout,
     );
     expect(kettuJson.isKettuHost).toBe(true);
+    expect(kettuJson.host).toEqual({
+      id: "kettu",
+      name: "Kettu",
+      detectedBy: "KETTU_MCP_SESSION=1",
+      defaultWorkflowId: "kettu",
+    });
+    expect(kettuJson.hostHint).toContain("Host: Kettu");
+    expect(kettuJson.effectiveWorkflow).toMatchObject({
+      id: "kettu",
+      source: "host",
+      path: path.join(root, ".trellis", "workflows", "kettu.md"),
+    });
     const kettuHuman = runCli(root, ["context"], { KETTU_MCP_SESSION: "1" });
     expect(kettuHuman.status, kettuHuman.stderr).toBe(0);
-    expect(kettuHuman.stdout).toContain("Kettu host: yes");
+    expect(kettuHuman.stdout).toContain("Host: Kettu (KETTU_MCP_SESSION=1)");
+    expect(kettuHuman.stdout).toContain("Workflow: kettu (host) -> .trellis/workflows/kettu.md");
+
+    const suppressedJson = parseJson<ProjectContextJson>(
+      runCli(root, ["context", "--json"], {
+        KETTU_MCP_SESSION: "1",
+        TRELLIS_WORKFLOW: "native",
+      }).stdout,
+    );
+    expect(suppressedJson.effectiveWorkflow).toMatchObject({
+      id: "native",
+      source: "env",
+      path: path.join(root, ".trellis", "workflow.md"),
+    });
+
+    // Legacy project without `.trellis/workflows/kettu.md` falls back to bundled host template.
+    fs.unlinkSync(path.join(root, ".trellis", "workflows", "kettu.md"));
+    const fallbackJson = parseJson<ProjectContextJson>(
+      runCli(root, ["context", "--json"], { KETTU_MCP_SESSION: "1" }).stdout,
+    );
+    expect(fallbackJson.effectiveWorkflow).toMatchObject({
+      id: "kettu",
+      source: "host",
+      path: "bundled:host/kettu",
+    });
+    expect(fallbackJson.effectiveWorkflow.content).toContain("# Trellis Workflow for Kettu");
+    const fallbackHuman = runCli(root, ["context"], { KETTU_MCP_SESSION: "1" });
+    expect(fallbackHuman.status, fallbackHuman.stderr).toBe(0);
+    expect(fallbackHuman.stdout).toContain("Workflow: kettu (host) -> bundled:host/kettu");
 
     const fromOutside = runCli(os.tmpdir(), [
       "context",

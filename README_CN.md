@@ -20,8 +20,8 @@
 </p>
 
 <p align="center">
-<a href="https://www.npmjs.com/package/@misaka10091/kettu-trellis"><img src="https://img.shields.io/npm/v/@misaka10091/kettu-trellis.svg?style=flat-square&color=2563eb" alt="npm version" /></a>
-<a href="https://www.npmjs.com/package/@misaka10091/kettu-trellis"><img src="https://img.shields.io/npm/dw/@misaka10091/kettu-trellis?style=flat-square&color=cb3837&label=downloads" alt="npm downloads" /></a>
+<a href="https://www.npmjs.com/package/@misaka10091/trellisx"><img src="https://img.shields.io/npm/v/@misaka10091/trellisx.svg?style=flat-square&color=2563eb" alt="npm version" /></a>
+<a href="https://www.npmjs.com/package/@misaka10091/trellisx"><img src="https://img.shields.io/npm/dw/@misaka10091/trellisx?style=flat-square&color=cb3837&label=downloads" alt="npm downloads" /></a>
 <a href="https://github.com/mindfold-ai/Trellis/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-16a34a.svg?style=flat-square" alt="license" /></a>
 <a href="https://github.com/mindfold-ai/Trellis/stargazers"><img src="https://img.shields.io/github/stars/mindfold-ai/Trellis?style=flat-square&color=eab308" alt="stars" /></a>
 <a href="https://docs.trytrellis.app/zh"><img src="https://img.shields.io/badge/docs-trytrellis.app-0f766e?style=flat-square" alt="docs" /></a>
@@ -51,13 +51,13 @@
 
 ```bash
 # 1. 安装 Trellis
-npm install -g @misaka10091/kettu-trellis@latest
+npm install -g @misaka10091/trellisx@latest
 
 # 2. 在仓库中初始化
-trellis init -u your-name
+trellisx init -u your-name
 
 # 3. 或仅初始化你实际使用的平台
-trellis init --cursor --opencode --codex -u your-name
+trellisx init --cursor --opencode --codex -u your-name
 ```
 
 查看 [快速开始](https://docs.trytrellis.app/zh/start/install-and-first-task) 与 [支持平台](https://docs.trytrellis.app/zh/advanced/multi-platform) 指南以了解详细配置步骤。
@@ -88,6 +88,7 @@ Trellis 内部运行一个 4 阶段循环，skill 与子代理均由系统自动
 | 了解各平台之间的差异 | [支持平台](https://docs.trytrellis.app/zh/advanced/multi-platform) |
 | 查看实际使用场景 | [真实场景](https://docs.trytrellis.app/zh/start/real-world-scenarios) |
 | 从 Spec 模板起步 | [Spec 模板](https://docs.trytrellis.app/zh/templates/specs-index) |
+| Kettu 原生插件 | [trellisx-kettu-plugin](https://github.com/Misaka10091/trellisx-kettu-plugin) |
 | 跟进版本更新 | [更新日志](https://docs.trytrellis.app/zh/changelog) |
 
 ## 常见问题
@@ -130,14 +131,14 @@ Trellis 内部运行一个 4 阶段循环，skill 与子代理均由系统自动
 <details>
 <summary><strong>可以临时对比启用与关闭 Trellis 的项目表现吗？</strong></summary>
 
-可以。`trellis ablate` 会先在项目外创建并验证恢复事务，然后临时移除
+可以。`trellisx ablate` 会先在项目外创建并验证恢复事务，然后临时移除
 Trellis 管理的全部项目级表面。请新开一个 agent 会话进行对比；完成后运行
-`trellis restore`，即可精确恢复到消融前的状态。两个命令都支持
+`trellisx restore`，即可精确恢复到消融前的状态。两个命令都支持
 `--dry-run` 预览。
 私有恢复事务会包含 `.trellis` 中 task、spec 和 workspace 的精确字节，
 其中可能有用户编写的敏感文本；事务会保留到恢复完成验证为止。
 
-它不同于永久删除的 `trellis uninstall`，也不同于只关闭 hooks 的
+它不同于永久删除的 `trellisx uninstall`，也不同于只关闭 hooks 的
 `TRELLIS_HOOKS=0`。消融不会启动 agent、管理 worktree、隐藏 Git 变更，
 也不会删除全局 CLI、channel 日志或宿主会话记录。如果消融期间某个受管理
 路径被修改，恢复会拒绝全部写入，直到冲突被处理。

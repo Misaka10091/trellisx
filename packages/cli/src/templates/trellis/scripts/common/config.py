@@ -7,6 +7,7 @@ Reads settings from .trellis/config.yaml with sensible defaults.
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -23,6 +24,8 @@ DEFAULT_SESSION_COMMIT_MESSAGE = "chore: record journal"
 DEFAULT_MAX_JOURNAL_LINES = 2000
 DEFAULT_SESSION_AUTO_COMMIT = True
 DEFAULT_CODEX_DISPATCH_MODE = "auto"
+DEFAULT_HOST_WORKFLOW_ROUTING = True
+ENV_HOST_WORKFLOW_ROUTING = "TRELLIS_HOST_WORKFLOW_ROUTING"
 
 CONFIG_FILE = "config.yaml"
 
@@ -189,6 +192,41 @@ def get_default_workflow(repo_root: Path | None = None) -> str | None:
     if not isinstance(raw, str):
         return None
     return raw.strip() or None
+
+
+def _parse_optional_config_bool(value: object) -> bool | None:
+    """Parse a boolean token strictly via trim/lowercase, returning None if invalid.
+
+    Does not strip quotes or inline comments so env vars like ``"0"`` or
+    ``0 # off`` are treated as invalid and fall through to lower layers.
+    """
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return None
+    s = str(value).strip().lower()
+    if s in TRUE_CONFIG_VALUES:
+        return True
+    if s in FALSE_CONFIG_VALUES:
+        return False
+    return None
+
+
+def is_host_workflow_routing_enabled(repo_root: Path | None = None) -> bool:
+    """Whether host-based automatic workflow routing is enabled.
+
+    Checks ``TRELLIS_HOST_WORKFLOW_ROUTING`` first (strict trim/lowercase, no
+    quote/comment stripping; invalid or missing falls through), then top-level
+    ``host_workflow_routing`` in ``.trellis/config.yaml``, defaulting to True.
+    """
+    env_parsed = _parse_optional_config_bool(os.environ.get(ENV_HOST_WORKFLOW_ROUTING))
+    if env_parsed is not None:
+        return env_parsed
+    config = _load_config(repo_root)
+    cfg_parsed = _parse_optional_config_bool(config.get("host_workflow_routing"))
+    if cfg_parsed is not None:
+        return cfg_parsed
+    return DEFAULT_HOST_WORKFLOW_ROUTING
 
 
 DEFAULT_CONTEXT_INJECTION_MAX_FILE_BYTES = 32768

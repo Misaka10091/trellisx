@@ -30,6 +30,8 @@ import {
   collectUncommittedTrellisData,
 } from "../../src/commands/uninstall.js";
 
+import { findPython } from "../utils/python.js";
+
 function has(cmd: string, args: string[]): boolean {
   try {
     execFileSync(cmd, args, { stdio: "ignore" });
@@ -38,7 +40,7 @@ function has(cmd: string, args: string[]): boolean {
     return false;
   }
 }
-const canRun = has("git", ["--version"]) && has("python3", ["--version"]);
+const canRun = has("git", ["--version"]) && Boolean(findPython());
 
 // eslint-disable-next-line @typescript-eslint/no-empty-function
 const noop = () => {};
@@ -133,5 +135,49 @@ describe.skipIf(!canRun)("uninstall uncommitted-data guard", () => {
     await uninstall({ yes: true });
 
     expect(fs.existsSync(path.join(tmpDir, ".trellis"))).toBe(false);
+  });
+
+  it("refuses --yes uninstall when only .trellis/workflows/kettu.md has uncommitted changes", async () => {
+    git(tmpDir, "add", "-A");
+    git(tmpDir, "commit", "-q", "-m", "trellis");
+
+    const kettuPath = path.join(tmpDir, ".trellis", "workflows", "kettu.md");
+    fs.mkdirSync(path.dirname(kettuPath), { recursive: true });
+    fs.writeFileSync(kettuPath, "# customized kettu workflow\n", "utf-8");
+
+    const dirty = collectUncommittedTrellisData(tmpDir);
+    expect(dirty.some((p) => p.includes("workflows/kettu.md"))).toBe(true);
+
+    const exitSpy = vi
+      .spyOn(process, "exit")
+      .mockImplementation(((code?: number) => {
+        throw new Error(`process.exit(${code ?? 0})`);
+      }) as never);
+
+    await expect(uninstall({ yes: true })).rejects.toThrow("process.exit(1)");
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(fs.existsSync(kettuPath)).toBe(true);
+  });
+
+  it("refuses --yes uninstall when an unmanaged .trellis/workflow.md has uncommitted changes", async () => {
+    await init({ yes: true, claude: true, force: true, workflow: "kettu" });
+    git(tmpDir, "add", "-A");
+    git(tmpDir, "commit", "-q", "-m", "trellis-kettu");
+
+    const wfPath = path.join(tmpDir, ".trellis", "workflow.md");
+    fs.writeFileSync(wfPath, "# user edited unmanaged workflow\n", "utf-8");
+
+    const dirty = collectUncommittedTrellisData(tmpDir);
+    expect(dirty.some((p) => p.includes("workflow.md"))).toBe(true);
+
+    const exitSpy = vi
+      .spyOn(process, "exit")
+      .mockImplementation(((code?: number) => {
+        throw new Error(`process.exit(${code ?? 0})`);
+      }) as never);
+
+    await expect(uninstall({ yes: true })).rejects.toThrow("process.exit(1)");
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(fs.existsSync(wfPath)).toBe(true);
   });
 });

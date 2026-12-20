@@ -6,7 +6,7 @@ import inquirer from "inquirer";
 
 import { DIR_NAMES, FILE_NAMES, PATHS } from "../constants/paths.js";
 import type { AITool } from "../types/ai-tools.js";
-import { VERSION, PACKAGE_NAME } from "../constants/version.js";
+import { CLI_BIN_NAME, VERSION, PACKAGE_NAME } from "../constants/version.js";
 import {
   getMigrationsForVersion,
   getAllMigrations,
@@ -750,7 +750,7 @@ function preserveExistingRegistryConfig(cwd: string, template: string): string {
     "#-------------------------------------------------------------------------------\n" +
     "# Registry\n" +
     "#-------------------------------------------------------------------------------\n\n" +
-    "# Source used to install .trellis/spec. trellis update refreshes this\n" +
+    `# Source used to install .trellis/spec. ${CLI_BIN_NAME} update refreshes this\n` +
     "# hash-tracked spec template while preserving local edits through the\n" +
     "# normal update conflict flow.\n" +
     "registry:\n" +
@@ -2099,7 +2099,7 @@ export async function update(options: UpdateOptions): Promise<void> {
   // Check if Trellis is initialized
   if (!fs.existsSync(path.join(cwd, DIR_NAMES.WORKFLOW))) {
     console.log(chalk.red("Error: Trellis not initialized in this directory."));
-    console.log(chalk.gray("Run 'trellis init' first."));
+    console.log(chalk.gray(`Run '${CLI_BIN_NAME} init' first.`));
     return;
   }
 
@@ -2137,7 +2137,7 @@ export async function update(options: UpdateOptions): Promise<void> {
         `⚠️  Your CLI (${cliVersion}) is behind npm (${latestNpmVersion}).`,
       ),
     );
-    console.log(chalk.yellow(`   Run: trellis upgrade\n`));
+    console.log(chalk.yellow(`   Run: ${CLI_BIN_NAME} upgrade\n`));
   }
 
   // Check for downgrade situation
@@ -2151,9 +2151,11 @@ export async function update(options: UpdateOptions): Promise<void> {
 
     if (!options.allowDowngrade) {
       console.log(chalk.gray("Solutions:"));
-      console.log(chalk.gray(`  1. Update your CLI: trellis upgrade`));
+      console.log(chalk.gray(`  1. Update your CLI: ${CLI_BIN_NAME} upgrade`));
       console.log(
-        chalk.gray(`  2. Force downgrade: trellis update --allow-downgrade\n`),
+        chalk.gray(
+          `  2. Force downgrade: ${CLI_BIN_NAME} update --allow-downgrade\n`,
+        ),
       );
       return;
     }
@@ -2177,7 +2179,7 @@ export async function update(options: UpdateOptions): Promise<void> {
   if (isUnknownVersion) {
     console.log(
       chalk.yellow(
-        "⚠️  No version file found. Skipping migrations — run trellis init to fix.",
+        `⚠️  No version file found. Skipping migrations — run ${CLI_BIN_NAME} init to fix.`,
       ),
     );
     console.log(chalk.gray("   Template updates will still be applied."));
@@ -2343,7 +2345,7 @@ export async function update(options: UpdateOptions): Promise<void> {
             ),
         );
         console.log("");
-        console.log(chalk.yellow(`  Run: trellis update --migrate`));
+        console.log(chalk.yellow(`  Run: ${CLI_BIN_NAME} update --migrate`));
         console.log("");
         console.log(
           chalk.gray(
@@ -2836,7 +2838,7 @@ export async function update(options: UpdateOptions): Promise<void> {
         prdContent += `**From Version**: ${projectVersion}\n`;
         prdContent += `**To Version**: ${cliVersion}\n`;
         prdContent += `**Assignee**: ${currentDeveloper}\n\n`;
-        prdContent += `## Status\n\n- [ ] Review migration guide\n- [ ] Update custom files\n- [ ] Run \`trellis update --migrate\`\n- [ ] Test workflows\n\n`;
+        prdContent += `## Status\n\n- [ ] Review migration guide\n- [ ] Update custom files\n- [ ] Run \`${CLI_BIN_NAME} update --migrate\`\n- [ ] Test workflows\n\n`;
 
         for (const {
           version,

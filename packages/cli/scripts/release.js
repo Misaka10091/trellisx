@@ -135,7 +135,7 @@ function main() {
 
   run("node scripts/check-manifest-continuity.js");
   docsGuard(type);
-  run("pnpm --filter @misaka10091/kettu-trellis-core test");
+  run("pnpm --filter @misaka10091/trellisx-core test");
   run("pnpm test");
 
   // Exclude .trellis/ from the pre-release sweep: dirty task/workspace files

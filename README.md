@@ -20,8 +20,8 @@
 </p>
 
 <p align="center">
-<a href="https://www.npmjs.com/package/@misaka10091/kettu-trellis"><img src="https://img.shields.io/npm/v/@misaka10091/kettu-trellis.svg?style=flat-square&color=2563eb" alt="npm version" /></a>
-<a href="https://www.npmjs.com/package/@misaka10091/kettu-trellis"><img src="https://img.shields.io/npm/dw/@misaka10091/kettu-trellis?style=flat-square&color=cb3837&label=downloads" alt="npm downloads" /></a>
+<a href="https://www.npmjs.com/package/@misaka10091/trellisx"><img src="https://img.shields.io/npm/v/@misaka10091/trellisx.svg?style=flat-square&color=2563eb" alt="npm version" /></a>
+<a href="https://www.npmjs.com/package/@misaka10091/trellisx"><img src="https://img.shields.io/npm/dw/@misaka10091/trellisx?style=flat-square&color=cb3837&label=downloads" alt="npm downloads" /></a>
 <a href="https://github.com/mindfold-ai/Trellis/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-16a34a.svg?style=flat-square" alt="license" /></a>
 <a href="https://github.com/mindfold-ai/Trellis/stargazers"><img src="https://img.shields.io/github/stars/mindfold-ai/Trellis?style=flat-square&color=eab308" alt="stars" /></a>
 <a href="https://docs.trytrellis.app/"><img src="https://img.shields.io/badge/docs-trytrellis.app-0f766e?style=flat-square" alt="docs" /></a>
@@ -51,13 +51,13 @@
 
 ```bash
 # 1. Install Trellis
-npm install -g @misaka10091/kettu-trellis@latest
+npm install -g @misaka10091/trellisx@latest
 
 # 2. Initialize in your repo
-trellis init -u your-name
+trellisx init -u your-name
 
 # 3. Or initialize with the platforms you actually use
-trellis init --cursor --opencode --codex -u your-name
+trellisx init --cursor --opencode --codex -u your-name
 ```
 
 See the [Quick Start](https://docs.trytrellis.app/start/install-and-first-task) and [Supported Platforms](https://docs.trytrellis.app/advanced/multi-platform) guides for setup details.
@@ -88,6 +88,7 @@ Trellis runs a 4-phase loop with auto-invoked skills and sub-agents:
 | Understand platform differences | [Supported Platforms](https://docs.trytrellis.app/advanced/multi-platform)     |
 | See the workflow in practice    | [Real-World Scenarios](https://docs.trytrellis.app/start/real-world-scenarios) |
 | Start from spec templates       | [Spec Templates](https://docs.trytrellis.app/templates/specs-index)            |
+| Kettu native plugin             | [trellisx-kettu-plugin](https://github.com/Misaka10091/trellisx-kettu-plugin)  |
 | Track releases                  | [Changelog](https://docs.trytrellis.app/changelog)                             |
 
 ## FAQ
@@ -130,15 +131,15 @@ Yes. Personal workspace journals stay separate per developer, while shared specs
 <details>
 <summary><strong>Can I temporarily compare a project with and without Trellis?</strong></summary>
 
-Yes. `trellis ablate` temporarily removes all supported project-owned Trellis
+Yes. `trellisx ablate` temporarily removes all supported project-owned Trellis
 surfaces after creating a verified recovery transaction outside the project.
-Start a fresh agent session for the comparison, then run `trellis restore` to
+Start a fresh agent session for the comparison, then run `trellisx restore` to
 recover the exact prior state. Use `--dry-run` to preview either operation.
 The private recovery transaction includes exact `.trellis` task, spec, and
 workspace bytes, which may contain user-authored sensitive text, and is kept
 until restore verifies successfully.
 
-This is different from `trellis uninstall` (permanent removal) and
+This is different from `trellisx uninstall` (permanent removal) and
 `TRELLIS_HOOKS=0` (hooks only). Ablation does not launch agents, manage
 worktrees, hide Git changes, or remove the global CLI, channel logs, or host
 transcripts. If a managed path changes while ablated, restore refuses all

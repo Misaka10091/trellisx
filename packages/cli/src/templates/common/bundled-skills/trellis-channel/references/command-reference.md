@@ -1,6 +1,6 @@
 # Command Reference
 
-Authoritative current command reference for `trellis channel` subcommands,
+Authoritative current command reference for `trellisx channel` subcommands,
 validated against the source in `packages/cli/src/commands/channel/`
 (`index.ts` Commander wiring and each subcommand handler).
 
@@ -10,7 +10,7 @@ is the default and resolves against the current cwd's project bucket.
 ## Top-level
 
 ```
-trellis channel <subcommand>
+trellisx channel <subcommand>
 ```
 
 > Multi-agent collaboration runtime — spawn / coordinate / interrupt worker
@@ -23,7 +23,7 @@ trellis channel <subcommand>
 ### `create <name>`
 
 ```bash
-trellis channel create <name>
+trellisx channel create <name>
   [--scope project|global]                # default: project
   [--type chat|forum]                     # default: chat
   [--task <path>]                         # associated Trellis task dir
@@ -50,7 +50,7 @@ Behavior:
 ### `list`
 
 ```bash
-trellis channel list
+trellisx channel list
   [--scope project|global]
   [--json]
   [--project <slug>]                      # substring match on task field
@@ -71,7 +71,7 @@ Behavior:
 ### `send <name> [text]`
 
 ```bash
-trellis channel send <name> [text]
+trellisx channel send <name> [text]
   --as <agent>                            # REQUIRED — author
   [--scope project|global]
   [--to <agents,csv>]                     # default: broadcast
@@ -95,7 +95,7 @@ Behavior:
 ### `messages <name>`
 
 ```bash
-trellis channel messages <name>
+trellisx channel messages <name>
   [--scope project|global]
   [--raw]                                 # one JSON event per line
   [--follow]                              # stream new events
@@ -119,7 +119,7 @@ Behavior:
 ### `wait <name>`
 
 ```bash
-trellis channel wait <name>
+trellisx channel wait <name>
   --as <agent>                            # REQUIRED — self for filter ctx
   [--scope project|global]
   [--timeout <Ns|Nm|Nh|Nms>]              # parsed by parseDuration
@@ -171,7 +171,7 @@ Practical rule for dispatchers waiting on workers:
 - Use `--kind done,turn_finished` for "worker finished a turn" — these are
   system events that the supervisor fires automatically. Do not depend on
   the worker LLM remembering to emit any custom signal.
-- Use `trellis channel interrupt` (the command) only when you actually want
+- Use `trellisx channel interrupt` (the command) only when you actually want
   mid-turn abort behavior.
 - Do **not** invent user-side tags as completion signals. There is no
   `--tag` filter; a worker writing a custom string into its final message
@@ -180,8 +180,8 @@ Practical rule for dispatchers waiting on workers:
 Long bodies always go through stdin or a file:
 
 ```bash
-trellis channel send T --as A --stdin < /tmp/message.md
-trellis channel send T --as A --text-file /tmp/message.md
+trellisx channel send T --as A --stdin < /tmp/message.md
+trellisx channel send T --as A --text-file /tmp/message.md
 ```
 
 ---
@@ -191,7 +191,7 @@ trellis channel send T --as A --text-file /tmp/message.md
 ### `interrupt <name> [text]`
 
 ```bash
-trellis channel interrupt <name> [text]
+trellisx channel interrupt <name> [text]
   --as <agent>                            # REQUIRED — caller
   --to <agent>                            # REQUIRED — target worker
   [--scope project|global]
@@ -211,7 +211,7 @@ Behavior:
 ### `spawn <name>`
 
 ```bash
-trellis channel spawn <name>
+trellisx channel spawn <name>
   [--scope project|global]
   [--agent <agent-name>]                  # loads .trellis/agents/<name>.md
   [--provider claude|codex]               # overrides agent file
@@ -249,7 +249,7 @@ Behavior:
 ### `run [name]`
 
 ```bash
-trellis channel run [name?]
+trellisx channel run [name?]
   [--agent <name>]
   [--provider claude|codex]
   [--as <worker-name>]
@@ -274,7 +274,7 @@ Behavior:
 ### `kill <name>`
 
 ```bash
-trellis channel kill <name>
+trellisx channel kill <name>
   --as <agent>                            # REQUIRED — worker agent name
   [--scope project|global]
   [--force]                               # SIGKILL immediately
@@ -289,7 +289,7 @@ Behavior:
 ### `rm <name>`
 
 ```bash
-trellis channel rm <name>
+trellisx channel rm <name>
   [--scope project|global]
 ```
 
@@ -300,7 +300,7 @@ Behavior:
 ### `prune`
 
 ```bash
-trellis channel prune
+trellisx channel prune
   [--scope project|global]                # omitted: scan every project
   [--all | --empty | --idle <Ns|Nm|Nh|Nd> | --ephemeral]   # mutually exclusive
   [--yes]                                 # actually delete (default: dry-run)
@@ -323,7 +323,7 @@ Behavior:
 ### `post <name> <action>`
 
 ```bash
-trellis channel post <name> <action>
+trellisx channel post <name> <action>
   --as <agent>                            # REQUIRED
   [--scope project|global]
   [--thread <key>]                        # required except action=opened
@@ -351,7 +351,7 @@ Behavior:
 ### `forum <name>`
 
 ```bash
-trellis channel forum <name>
+trellisx channel forum <name>
   [--scope project|global]
   [--status <status>]
   [--raw]
@@ -364,11 +364,11 @@ Behavior:
 ### `thread <name> <thread>` / `thread rename`
 
 ```bash
-trellis channel thread <name> <thread-key>
+trellisx channel thread <name> <thread-key>
   [--scope project|global]
   [--raw]
 
-trellis channel thread rename <name> <old-thread> <new-thread>
+trellisx channel thread rename <name> <old-thread> <new-thread>
   --as <agent>                            # REQUIRED
   [--scope project|global]
 ```
@@ -386,7 +386,7 @@ Behavior:
 ### `context add` / `context delete` / `context list`
 
 ```bash
-trellis channel context add <name>
+trellisx channel context add <name>
   [--as <agent>]                          # default: main
   [--scope project|global]
   [--thread <key>]                        # thread-level instead of channel-level
@@ -394,14 +394,14 @@ trellis channel context add <name>
   [--raw <text>]      ...                 # repeatable
                                           # at least one of --file or --raw
 
-trellis channel context delete <name>
+trellisx channel context delete <name>
   [--as <agent>]                          # default: main
   [--scope project|global]
   [--thread <key>]
   [--file <abs-path>] ...
   [--raw <text>]      ...
 
-trellis channel context list <name>
+trellisx channel context list <name>
   [--scope project|global]
   [--thread <key>]
   [--raw]                                 # one JSON entry per line
@@ -415,12 +415,12 @@ Behavior:
 ### `title set <name>` / `title clear <name>`
 
 ```bash
-trellis channel title set <name>
+trellisx channel title set <name>
   --title <text>                          # REQUIRED
   [--as <agent>]                          # default: main
   [--scope project|global]
 
-trellis channel title clear <name>
+trellisx channel title clear <name>
   [--as <agent>]                          # default: main
   [--scope project|global]
 ```

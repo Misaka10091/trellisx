@@ -1,5 +1,5 @@
 /**
- * mem.ts — CLI wrapper over `@misaka10091/kettu-trellis-core/mem`.
+ * mem.ts — CLI wrapper over `@misaka10091/trellisx-core/mem`.
  *
  * The reusable retrieval / context-extraction logic lives in core; this file
  * owns only CLI concerns: argument parsing, terminal rendering, warning
@@ -17,6 +17,7 @@
 
 import * as os from "node:os";
 import * as path from "node:path";
+import { CLI_BIN_NAME } from "../constants/version.js";
 
 import {
   extractMemDialogue,
@@ -26,14 +27,14 @@ import {
   MemSessionNotFoundError,
   readMemContext,
   searchMemSessions,
-} from "@misaka10091/kettu-trellis-core/mem";
+} from "@misaka10091/trellisx-core/mem";
 import type {
   MemFilter,
   MemPhase,
   MemSessionInfo,
   MemSourceFilter,
   MemSourceKind,
-} from "@misaka10091/kettu-trellis-core/mem";
+} from "@misaka10091/trellisx-core/mem";
 
 // ---------- argv ----------
 
@@ -447,7 +448,7 @@ function cmdExtract(argv: Argv): void {
 }
 
 function cmdHelp(): void {
-  console.log(`trellis mem — list/search Claude/Codex/Devin/Grok/OpenCode/Pi/ZCode sessions
+  console.log(`${CLI_BIN_NAME} mem — list/search Claude/Codex/Devin/Grok/OpenCode/Pi/ZCode sessions
 
 commands:
   list                          list sessions (default if no command)
@@ -477,11 +478,11 @@ flags:
   --help, -h                             show this help
 
 examples:
-  trellis mem list
-  trellis mem list --global --platform claude --since 2026-04-01
-  trellis mem search "session insight" --global
-  trellis mem extract 5842592d --grep memory
-  trellis mem extract 5842592d --phase brainstorm
+  ${CLI_BIN_NAME} mem list
+  ${CLI_BIN_NAME} mem list --global --platform claude --since 2026-04-01
+  ${CLI_BIN_NAME} mem search "session insight" --global
+  ${CLI_BIN_NAME} mem extract 5842592d --grep memory
+  ${CLI_BIN_NAME} mem extract 5842592d --phase brainstorm
 `);
 }
 

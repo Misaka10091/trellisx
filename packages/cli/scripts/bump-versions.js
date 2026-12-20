@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Bump @misaka10091/kettu-trellis and @misaka10091/kettu-trellis-core to the same next
+ * Bump @misaka10091/trellisx and @misaka10091/trellisx-core to the same next
  * version. Replaces the per-package `pnpm version --no-git-tag-version`
  * calls in the release scripts so the two packages can never drift.
  *

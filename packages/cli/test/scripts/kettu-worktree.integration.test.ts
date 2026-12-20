@@ -172,6 +172,17 @@ describe.skipIf(!python)("Kettu linked worktree task resolution", () => {
     const script = path.join(".trellis", "scripts", "get_context.py");
     expect(JSON.parse(run([script, "--json"], linked, { KETTU_MCP_SESSION: "1" }))).toMatchObject({ host: "Kettu" });
     expect(JSON.parse(run([script, "--json"]))).not.toHaveProperty("host");
-    expect(run([script, "--mode", "record"], linked, { KETTU_MCP_SESSION: "1" })).toContain("Host: Kettu (prefer native trellis CLI with --json");
+    expect(run([script, "--mode", "record"], linked, { KETTU_MCP_SESSION: "1" })).toContain("Host: Kettu (prefer native trellisx CLI with --json");
+  });
+
+  it("falls back to main worktree .trellis/workflows/<id>.md for host auto-routing", () => {
+    fs.unlinkSync(path.join(linked, ".trellis", "workflows", "kettu.md"));
+    fixture(linked, ".developer", "name=local-dev\n");
+    fixture(main, "workflows/kettu.md", "# Main Kettu\n");
+    const resolved = probe([
+      "from common.workflow_selection import workflow_md_for_task",
+      "print(workflow_md_for_task(root, None))",
+    ], { KETTU_MCP_SESSION: "1", TRELLIS_WORKFLOW: "", TRELLIS_HOST_WORKFLOW_ROUTING: "" });
+    expect(resolved).toBe(path.join(main, ".trellis", "workflows", "kettu.md"));
   });
 });

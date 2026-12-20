@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 
 const CLI_BIN = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  "../../bin/trellis.js",
+  "../../bin/trellisx.js",
 );
 
 function runCli(cwd: string, args: string[]) {
@@ -84,6 +84,24 @@ describe("trellis platforms (#396)", () => {
     expect(result.status).toBe(0);
     const parsed = JSON.parse(result.stdout) as { platforms: unknown[] };
     expect(parsed.platforms).toEqual([]);
+  });
+
+  it("exposes only trellisx and tlx bins pointing at ./bin/trellisx.js", () => {
+    const pkgPath = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      "../../package.json",
+    );
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8")) as {
+      name: string;
+      bin: Record<string, string>;
+    };
+    expect(pkg.name).toBe("@misaka10091/trellisx");
+    expect(pkg.bin).toEqual({
+      trellisx: "./bin/trellisx.js",
+      tlx: "./bin/trellisx.js",
+    });
+    expect(pkg.bin).not.toHaveProperty("trellis");
+    expect(pkg.bin).not.toHaveProperty("tl");
   });
 
   it("human output lists configured platforms without --json", () => {

@@ -3,8 +3,8 @@
  * Shared release / publish preflight.
  *
  * One source of truth for:
- *   1. Version match between `@misaka10091/kettu-trellis` and
- *      `@misaka10091/kettu-trellis-core` (and the current git tag when checked from
+ *   1. Version match between `@misaka10091/trellisx` and
+ *      `@misaka10091/trellisx-core` (and the current git tag when checked from
  *      a tag context).
  *   2. The npm dist-tag derived from the shared version (`beta`, `rc`,
  *      `alpha`, or `latest`).
@@ -24,7 +24,7 @@
  *                                    skipped (but version mismatches still
  *                                    fail loudly).
  *   verify-packed-cli                Pack the CLI and assert its dependency
- *                                    on @misaka10091/kettu-trellis-core resolves
+ *                                    on @misaka10091/trellisx-core resolves
  *                                    to the exact shared version (not
  *                                    "workspace:*" or a loose range).
  *   verify-npm [--package all|core|cli]

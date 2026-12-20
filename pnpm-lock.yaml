@@ -17,7 +17,7 @@ importers:
 
   packages/cli:
     dependencies:
-      '@misaka10091/kettu-trellis-core':
+      '@misaka10091/trellisx-core':
         specifier: workspace:*
         version: link:../core
       chalk:

@@ -2,7 +2,7 @@
  * Channel events local module.
  *
  * Canonical types, reducers, and seq-allocating append come from
- * `@misaka10091/kettu-trellis-core`. Supervisor / spawn / kill still import
+ * `@misaka10091/trellisx-core`. Supervisor / spawn / kill still import
  * `appendEvent` from here so their call sites stay stable; the
  * implementation is core's, including torn-tail seq recovery.
  *
@@ -17,7 +17,7 @@ import {
   reduceChannelMetadata,
   type ChannelEvent,
   type ChannelMetadata,
-} from "@misaka10091/kettu-trellis-core/channel";
+} from "@misaka10091/trellisx-core/channel";
 
 import { eventsPath } from "./paths.js";
 
@@ -32,7 +32,7 @@ export {
   reduceChannelMetadata,
   appendEvent,
   readLastSeq,
-} from "@misaka10091/kettu-trellis-core/channel";
+} from "@misaka10091/trellisx-core/channel";
 
 export type {
   ChannelEvent,
@@ -49,7 +49,7 @@ export type {
   ProgressChannelEvent,
   SupervisorWarningChannelEvent,
   AppendablePartial,
-} from "@misaka10091/kettu-trellis-core/channel";
+} from "@misaka10091/trellisx-core/channel";
 
 export async function readChannelEvents(
   name: string,

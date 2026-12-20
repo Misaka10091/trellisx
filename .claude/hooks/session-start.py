@@ -331,7 +331,7 @@ def _resolve_update_hint(trellis_dir: Path, context_key: str | None) -> str | No
 
     Throttling lives there: the first SessionStart of a session writes a marker
     under `.trellis/.runtime/`, and later ones (clear, compact) return without
-    spawning `trellis --version`. The resolved `context_key` is passed through so
+    spawning `trellisx --version`. The resolved `context_key` is passed through so
     the marker is scoped to the same session identity the rest of the hook uses,
     rather than session_context's environment-only fallback.
 
@@ -821,15 +821,35 @@ def _resolve_workflow_md(root: Path, input_data: dict) -> Path:
         return root / ".trellis" / "workflow.md"
 
 
-def _build_workflow_overview(workflow_path: Path) -> str:
+def _format_workflow_guide_path(
+    workflow_path: Path, repo_root: Path | None = None
+) -> str:
+    """Format the resolved workflow path for the `Full guide:` header."""
+    if repo_root is not None:
+        for wf_candidate, root_candidate in (
+            (workflow_path, repo_root),
+            (workflow_path.resolve(), repo_root.resolve()),
+        ):
+            try:
+                return wf_candidate.relative_to(root_candidate).as_posix()
+            except ValueError:
+                # Try resolved paths next, then fall back to the full POSIX path.
+                continue
+    return workflow_path.as_posix()
+
+
+def _build_workflow_overview(
+    workflow_path: Path, repo_root: Path | None = None
+) -> str:
     """Inject only the compact Phase Index summary for SessionStart."""
     content = read_file(workflow_path)
     if not content:
         return "No workflow.md found"
 
+    guide_path = _format_workflow_guide_path(workflow_path, repo_root)
     out_lines = [
         "# Development Workflow - Session Summary",
-        "Full guide: .trellis/workflow.md. Step detail: `python3 ./.trellis/scripts/get_context.py --mode phase --step <X.Y>`.",
+        f"Full guide: {guide_path}. Step detail: `python3 ./.trellis/scripts/get_context.py --mode phase --step <X.Y>`.",
         "",
     ]
 
@@ -838,6 +858,13 @@ def _build_workflow_overview(workflow_path: Path) -> str:
         out_lines.append(_strip_breadcrumb_tag_blocks(phases).rstrip())
 
     return "\n".join(out_lines).rstrip()
+
+
+def _detect_host_hint() -> str | None:
+    """Return a compact host guidance line for recognized runtime hosts."""
+    if os.environ.get("KETTU_MCP_SESSION") == "1":
+        return "Host: Kettu (prefer native trellisx CLI with --json and Kettu start_session for sub-tasks)"
+    return None
 
 
 def main():
@@ -891,8 +918,9 @@ def main():
     output.write("""<session-context>
 Trellis compact SessionStart context. Use it to orient the session; load details on demand.
 """)
-    if os.environ.get("KETTU_MCP_SESSION") == "1":
-        output.write("Host: Kettu (prefer native trellis CLI with --json and Kettu start_session for sub-tasks)\n")
+    host_hint = _detect_host_hint()
+    if host_hint:
+        output.write(f"{host_hint}\n")
     output.write("</session-context>\n\n")
     output.write(_build_first_reply_notice(_resolve_update_hint(trellis_dir, context_key)))
     output.write("\n\n")
@@ -907,7 +935,7 @@ Trellis compact SessionStart context. Use it to orient the session; load details
     output.write("\n</current-state>\n\n")
 
     output.write("<trellis-workflow>\n")
-    output.write(_build_workflow_overview(_resolve_workflow_md(project_dir, hook_input)))
+    output.write(_build_workflow_overview(_resolve_workflow_md(project_dir, hook_input), project_dir))
     output.write("\n</trellis-workflow>\n\n")
 
     output.write("<guidelines>\n")

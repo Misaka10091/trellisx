@@ -44,7 +44,7 @@ import {
   WorkflowCommandError,
 } from "../../src/commands/workflow.js";
 import { PATHS } from "../../src/constants/paths.js";
-import { loadHashes } from "../../src/utils/template-hash.js";
+import { loadHashes, saveHashes } from "../../src/utils/template-hash.js";
 import { kettuWorkflowMdTemplate, workflowMdTemplate } from "../../src/templates/trellis/index.js";
 import { replacePythonCommandLiterals } from "../../src/configurators/shared.js";
 import { listWorkflowTemplates } from "../../src/utils/workflow-resolver.js";
@@ -130,11 +130,41 @@ describe("trellis workflow integration", () => {
     const expected = replacePythonCommandLiterals(kettuWorkflowMdTemplate);
     expect(fs.readFileSync(active, "utf-8")).toBe(expected);
     expect(loadHashes(tmpDir)[PATHS.WORKFLOW_GUIDE_FILE]).toBeUndefined();
+    expect(
+      fs.existsSync(path.join(tmpDir, ".trellis", "workflows", "kettu.md")),
+    ).toBe(false);
     await runWorkflowCommand({ template: "native", force: true });
     expect(loadHashes(tmpDir)[PATHS.WORKFLOW_GUIDE_FILE]).toBeTruthy();
     await runWorkflowCommand({ template: "kettu" });
     expect(fs.readFileSync(active, "utf-8")).toBe(expected);
     expect(loadHashes(tmpDir)[PATHS.WORKFLOW_GUIDE_FILE]).toBeUndefined();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("seeds bundled kettu on default init without hashing or overwriting existing user content", async () => {
+    const fetch = vi.fn().mockRejectedValue(new Error("offline fixture"));
+    vi.stubGlobal("fetch", fetch);
+    await init({ yes: true });
+    const hashes = loadHashes(tmpDir);
+    const saved = path.join(tmpDir, ".trellis", "workflows", "kettu.md");
+    expect(fs.existsSync(saved)).toBe(true);
+    expect(fs.readFileSync(saved, "utf-8")).toBe(
+      replacePythonCommandLiterals(kettuWorkflowMdTemplate),
+    );
+    expect(hashes[PATHS.WORKFLOW_GUIDE_FILE]).toBeTruthy();
+    expect(hashes[".trellis/workflows/kettu.md"]).toBeUndefined();
+    expect(
+      Object.keys(hashes).some((entry) => entry.includes(".trellis/workflows/")),
+    ).toBe(false);
+    expect(
+      fs.readFileSync(path.join(tmpDir, PATHS.WORKFLOW_GUIDE_FILE), "utf-8"),
+    ).toBe(replacePythonCommandLiterals(workflowMdTemplate));
+
+    // Existing library file is preserved on re-init even with --force.
+    fs.writeFileSync(saved, "# custom user kettu workflow\n", "utf-8");
+    await init({ yes: true, force: true });
+    expect(fs.readFileSync(saved, "utf-8")).toBe("# custom user kettu workflow\n");
+    expect(loadHashes(tmpDir)[".trellis/workflows/kettu.md"]).toBeUndefined();
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -144,7 +174,10 @@ describe("trellis workflow integration", () => {
     await init({ yes: true });
     const hashes = loadHashes(tmpDir);
     const warning = vi.spyOn(console, "warn").mockImplementation(noop);
-    await runWorkflowCommand({ save: "kettu" });
+    await expect(runWorkflowCommand({ save: "kettu" })).rejects.toThrow(
+      /already exists.*--force/,
+    );
+    await runWorkflowCommand({ save: "kettu", force: true });
     const saved = path.join(tmpDir, ".trellis", "workflows", "kettu.md");
     expect(fs.readFileSync(saved, "utf-8")).toBe(replacePythonCommandLiterals(kettuWorkflowMdTemplate));
     expect(loadHashes(tmpDir)).toEqual(hashes);
@@ -654,5 +687,126 @@ describe("trellis workflow integration", () => {
     expect(afterUpdate).not.toBe(
       replacePythonCommandLiterals(workflowMdTemplate),
     );
+  });
+
+  it("M4: rejects symlinked workflows dir/file on --save and skips symlink on init seeding without writing outside repo", async () => {
+    stubMarketplaceFetch();
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "trellis-wf-outside-"));
+    try {
+      const outsideDir = path.join(outside, "wfs");
+      fs.mkdirSync(outsideDir, { recursive: true });
+      const outsideKettu = path.join(outsideDir, "kettu.md");
+      fs.writeFileSync(outsideKettu, "OUTSIDE KETTU ORIGINAL", "utf-8");
+      const outsideTdd = path.join(outside, "tdd.md");
+      fs.writeFileSync(outsideTdd, "OUTSIDE TDD ORIGINAL", "utf-8");
+
+      // init seeding must skip a symlinked/junctioned .trellis/workflows dir without modifying outside content
+      const dirLinkType = process.platform === "win32" ? "junction" : "dir";
+      const trySymlinkFile = (target: string, linkPath: string): boolean => {
+        try {
+          fs.symlinkSync(target, linkPath, "file");
+          return true;
+        } catch (err) {
+          if (["EPERM", "EACCES"].includes((err as NodeJS.ErrnoException).code ?? "")) {
+            return false;
+          }
+          throw err;
+        }
+      };
+      const trellisDir = path.join(tmpDir, ".trellis");
+      fs.mkdirSync(trellisDir, { recursive: true });
+      fs.symlinkSync(outsideDir, path.join(trellisDir, "workflows"), dirLinkType);
+      await init({ yes: true, force: true });
+      expect(fs.readFileSync(outsideKettu, "utf-8")).toBe("OUTSIDE KETTU ORIGINAL");
+
+      // --save must reject symlinked/junctioned .trellis/workflows dir (even with --force)
+      await expect(runWorkflowCommand({ save: "tdd", force: true })).rejects.toThrow(
+        /symlinked/i,
+      );
+      expect(fs.existsSync(path.join(outsideDir, "tdd.md"))).toBe(false);
+
+      // --save must reject symlinked target file (even with --force)
+      fs.rmSync(path.join(trellisDir, "workflows"), { recursive: true, force: true });
+      fs.mkdirSync(path.join(trellisDir, "workflows"), { recursive: true });
+      if (trySymlinkFile(outsideTdd, path.join(trellisDir, "workflows", "tdd.md"))) {
+        await expect(runWorkflowCommand({ save: "tdd", force: true })).rejects.toThrow(
+          /symlinked/i,
+        );
+        expect(fs.readFileSync(outsideTdd, "utf-8")).toBe("OUTSIDE TDD ORIGINAL");
+      }
+
+      // --save without --force refuses to overwrite an existing regular file
+      fs.rmSync(path.join(trellisDir, "workflows", "tdd.md"), { force: true });
+      fs.writeFileSync(path.join(trellisDir, "workflows", "tdd.md"), "USER TDD", "utf-8");
+      await expect(runWorkflowCommand({ save: "tdd" })).rejects.toThrow(/already exists/);
+      expect(fs.readFileSync(path.join(trellisDir, "workflows", "tdd.md"), "utf-8")).toBe(
+        "USER TDD",
+      );
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("M5: incremental re-init preserves unmanaged kettu workflow.md across update and strips stale workflows/* manifest keys", async () => {
+    stubMarketplaceFetch();
+    await init({ yes: true, claude: true, workflow: "kettu" });
+    // Ensure tasks/ is non-empty so subsequent `init --codex` enters incremental
+    // handleReinit instead of issue #204 aborted-init recovery.
+    const bootstrapTaskDir = path.join(tmpDir, ".trellis", "tasks", "01-bootstrap");
+    fs.mkdirSync(bootstrapTaskDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(bootstrapTaskDir, "task.json"),
+      JSON.stringify({ id: "01-bootstrap", status: "planning" }),
+      "utf-8",
+    );
+
+    const wfPath = path.join(tmpDir, PATHS.WORKFLOW_GUIDE_FILE);
+    const kettuContent = fs.readFileSync(wfPath, "utf-8");
+    expect(kettuContent).toBe(replacePythonCommandLiterals(kettuWorkflowMdTemplate));
+    expect(loadHashes(tmpDir)[PATHS.WORKFLOW_GUIDE_FILE]).toBeUndefined();
+
+    // Seed stale workflows/* entry alongside a legitimate remote spec hash
+    const rawHashesPath = path.join(tmpDir, ".trellis", ".template-hashes.json");
+    const raw = JSON.parse(fs.readFileSync(rawHashesPath, "utf-8")) as {
+      __version: number;
+      hashes: Record<string, string>;
+    };
+    raw.hashes[".trellis/workflows/kettu.md"] = "stale-hash";
+    raw.hashes[".trellis/spec/index.md"] = "remote-spec-hash";
+    fs.writeFileSync(rawHashesPath, JSON.stringify(raw, null, 2), "utf-8");
+
+    // loadHashes strips workflows/* but preserves remote spec hash
+    const loaded = loadHashes(tmpDir);
+    expect(loaded[".trellis/workflows/kettu.md"]).toBeUndefined();
+    expect(loaded[".trellis/spec/index.md"]).toBe("remote-spec-hash");
+
+    // Incremental re-init (adding codex) must NOT re-track workflow.md and must clean persisted manifest
+    await init({ yes: true, codex: true });
+    const afterReinitRaw = JSON.parse(fs.readFileSync(rawHashesPath, "utf-8")) as {
+      hashes: Record<string, string>;
+    };
+    expect(afterReinitRaw.hashes[".trellis/workflows/kettu.md"]).toBeUndefined();
+    expect(afterReinitRaw.hashes[".trellis/spec/index.md"]).toBe("remote-spec-hash");
+    expect(afterReinitRaw.hashes[PATHS.WORKFLOW_GUIDE_FILE]).toBeUndefined();
+
+    // update must NOT overwrite unmanaged kettu workflow.md back to native
+    await update({ skipAll: true });
+    expect(fs.readFileSync(wfPath, "utf-8")).toBe(kettuContent);
+    expect(fs.readFileSync(wfPath, "utf-8")).not.toBe(
+      replacePythonCommandLiterals(workflowMdTemplate),
+    );
+  });
+
+  it("M5: saveHashes strips legacy .trellis/workflows/* entries while retaining .trellis/spec/*", async () => {
+    await init({ yes: true });
+    saveHashes(tmpDir, {
+      ".trellis/workflows/custom.md": "should-drop",
+      ".trellis/spec/backend/index.md": "should-keep",
+    });
+    const raw = JSON.parse(
+      fs.readFileSync(path.join(tmpDir, ".trellis", ".template-hashes.json"), "utf-8"),
+    ) as { hashes: Record<string, string> };
+    expect(raw.hashes[".trellis/workflows/custom.md"]).toBeUndefined();
+    expect(raw.hashes[".trellis/spec/backend/index.md"]).toBe("should-keep");
   });
 });

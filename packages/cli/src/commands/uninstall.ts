@@ -24,8 +24,9 @@ import readline from "node:readline";
 import chalk from "chalk";
 import inquirer from "inquirer";
 
-import { DIR_NAMES } from "../constants/paths.js";
+import { DIR_NAMES, PATHS } from "../constants/paths.js";
 import { loadHashes } from "../utils/template-hash.js";
+import { toPosix } from "../utils/posix.js";
 import { getConfiguredPlatforms } from "../configurators/index.js";
 import { pruneOrphanManifestKeys } from "../utils/manifest-prune.js";
 import {
@@ -119,23 +120,29 @@ async function promptContinue(): Promise<boolean> {
 
 /**
  * List uncommitted (modified, staged, or untracked) files under the
- * user-data subdirectories of `.trellis/` — spec/, tasks/, workspace/ — which
- * hold user-authored specs, task PRDs, and journals that `update.ts` marks as
- * PROTECTED. Uninstall deletes the whole `.trellis/` tree with no backup, so
- * these are surfaced before the destructive step. Returns `[]` when this is
- * not a git repo or git is unavailable (nothing we can check).
+ * user-data areas of `.trellis/` — spec/, tasks/, workspace/, workflows/, plus
+ * an unmanaged (user-owned / non-native) `.trellis/workflow.md` — which hold
+ * user-authored specs, task PRDs, journals, and custom workflows that
+ * `update.ts` protects. Uninstall deletes the whole `.trellis/` tree with no
+ * backup, so these are surfaced before the destructive step. Returns `[]` when
+ * this is not a git repo or git is unavailable (nothing we can check).
  */
 export function collectUncommittedTrellisData(cwd: string): string[] {
   const w = DIR_NAMES.WORKFLOW;
-  const userDataDirs = [
+  const userDataPaths = [
     `${w}/${DIR_NAMES.SPEC}`,
     `${w}/${DIR_NAMES.TASKS}`,
     `${w}/${DIR_NAMES.WORKSPACE}`,
+    `${w}/workflows`,
   ];
+  const workflowGuideRel = toPosix(PATHS.WORKFLOW_GUIDE_FILE);
+  if (!(workflowGuideRel in loadHashes(cwd))) {
+    userDataPaths.push(workflowGuideRel);
+  }
   try {
     const out = execFileSync(
       "git",
-      ["-C", cwd, "status", "--porcelain", "--", ...userDataDirs],
+      ["-C", cwd, "status", "--porcelain", "--", ...userDataPaths],
       { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] },
     );
     return (
@@ -232,7 +239,7 @@ export async function uninstall(options: UninstallOptions = {}): Promise<void> {
   if (uncommitted.length > 0) {
     console.warn(
       chalk.red.bold(
-        `\n⚠ ${uncommitted.length} uncommitted file(s) under .trellis/ (spec/tasks/workspace) ` +
+        `\n⚠ ${uncommitted.length} uncommitted file(s) under .trellis/ (spec/tasks/workspace/workflows/unmanaged workflow.md) ` +
           `will be permanently deleted with no backup:`,
       ),
     );
@@ -256,7 +263,7 @@ export async function uninstall(options: UninstallOptions = {}): Promise<void> {
     console.error(
       chalk.red(
         "Refusing to uninstall with --yes while .trellis/ has uncommitted user data " +
-          "(spec/tasks/workspace). Commit or stash it, re-run without --yes to confirm " +
+          "(spec/tasks/workspace/workflows/unmanaged workflow.md). Commit or stash it, re-run without --yes to confirm " +
           "interactively, or set TRELLIS_ALLOW_DIRTY_UNINSTALL=1 to override.",
       ),
     );

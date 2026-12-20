@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { DIR_NAMES, PATHS } from "../constants/paths.js";
+import { getInitSeedWorkflows } from "../hosts/index.js";
 import { copyTrellisDir } from "../templates/extract.js";
 
 // Import trellis templates (generic, not project-specific)
@@ -38,6 +39,10 @@ import {
 } from "../templates/markdown/index.js";
 
 import { writeFile, ensureDir } from "../utils/file-writer.js";
+import {
+  UnsafeWorkflowLibraryPathError,
+  resolveSafeWorkflowLibraryTarget,
+} from "../utils/workflow-library.js";
 import { replacePythonCommandLiterals } from "./shared.js";
 import {
   sanitizePkgName,
@@ -70,6 +75,12 @@ export interface WorkflowOptions {
    * entry for non-native workflows so update.ts treats them as user-managed.
    */
   workflowMdOverride?: string;
+  /**
+   * Seed bundled host workflows (e.g. `.trellis/workflows/kettu.md`) when
+   * absent without recording them in `.template-hashes.json`. Defaults to
+   * `true` when `workflowMdOverride` is omitted (standard native init).
+   */
+  seedHostWorkflows?: boolean;
 }
 
 /**
@@ -145,6 +156,45 @@ export async function createWorkflowStructure(
     path.join(cwd, PATHS.WORKFLOW_GUIDE_FILE),
     replacePythonCommandLiterals(workflowMd),
   );
+
+  // Seed user-managed host workflows (e.g. `.trellis/workflows/kettu.md`) on
+  // default native init. Validates paths against symlink escapes and uses
+  // exclusive create (`wx`) so existing files are never overwritten (no TOCTOU)
+  // and library files are never recorded in .template-hashes.json.
+  const shouldSeedHostWorkflows =
+    options?.seedHostWorkflows ?? options?.workflowMdOverride === undefined;
+  if (shouldSeedHostWorkflows) {
+    const seedWorkflows = getInitSeedWorkflows();
+    if (seedWorkflows.length > 0) {
+      for (const wf of seedWorkflows) {
+        let target;
+        try {
+          target = resolveSafeWorkflowLibraryTarget(cwd, wf.id);
+        } catch (err) {
+          if (err instanceof UnsafeWorkflowLibraryPathError) {
+            console.warn(
+              `Skipping bundled host workflow "${wf.id}": ${err.message}`,
+            );
+            continue;
+          }
+          throw err;
+        }
+        ensureDir(target.workflowsDir);
+        try {
+          fs.writeFileSync(
+            target.destPath,
+            replacePythonCommandLiterals(wf.content),
+            { encoding: "utf-8", flag: "wx" },
+          );
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code === "EEXIST") {
+            continue;
+          }
+          throw err;
+        }
+      }
+    }
+  }
 
   // Copy .gitignore from templates
   await writeFile(

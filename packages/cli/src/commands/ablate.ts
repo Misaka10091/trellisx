@@ -11,6 +11,7 @@ import {
   getConfiguredPlatforms,
 } from "../configurators/index.js";
 import { DIR_NAMES } from "../constants/paths.js";
+import { CLI_BIN_NAME } from "../constants/version.js";
 import {
   ABLATION_STATE_ROOT_ENV,
   assertExternalStateRoot,
@@ -362,7 +363,7 @@ export async function ablate(options: AblateOptions = {}): Promise<void> {
   const transactionPaths = getTransactionPaths(projectRoot, stateRoot);
   if (fs.existsSync(transactionPaths.transactionDir)) {
     throw new Error(
-      "This project is already ablated or has an interrupted ablation. Run `trellis restore` first.",
+      `This project is already ablated or has an interrupted ablation. Run \`${CLI_BIN_NAME} restore\` first.`,
     );
   }
 
@@ -374,7 +375,7 @@ export async function ablate(options: AblateOptions = {}): Promise<void> {
   const hashes = loadHashes(projectRoot);
   if (Object.keys(hashes).length === 0) {
     throw new Error(
-      "Trellis manifest is missing or not v2. Run the current `trellis update` before ablation.",
+      `Trellis manifest is missing or not v2. Run the current \`${CLI_BIN_NAME} update\` before ablation.`,
     );
   }
 
@@ -426,7 +427,7 @@ export async function ablate(options: AblateOptions = {}): Promise<void> {
   withAblationProjectLock(transactionPaths, () => {
     if (lstatIfPresent(transactionPaths.transactionDir)) {
       throw new Error(
-        "This project is already ablated or has an interrupted ablation. Run `trellis restore` first.",
+        `This project is already ablated or has an interrupted ablation. Run \`${CLI_BIN_NAME} restore\` first.`,
       );
     }
     const transaction = stageAblationTransaction(

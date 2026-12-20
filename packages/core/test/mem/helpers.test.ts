@@ -3,7 +3,7 @@
  *
  * These helpers don't touch the filesystem; strings / objects in, strings /
  * objects out. Migrated from the CLI `mem-helpers` suite when the logic moved
- * into `@misaka10091/kettu-trellis-core/mem`.
+ * into `@misaka10091/trellisx-core/mem`.
  */
 
 import { describe, it, expect } from "vitest";

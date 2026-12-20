@@ -72,6 +72,17 @@ function normalizeHashKeys(hashes: TemplateHashes): TemplateHashes {
  * Windows compatibility issues at once: backslash keys and CRLF-based
  * hashes both differ from the v2 contract.
  */
+function stripNeverHashedKeys(hashes: TemplateHashes): TemplateHashes {
+  const out: TemplateHashes = {};
+  for (const [key, value] of Object.entries(hashes)) {
+    const normalized = toPosix(key);
+    if (!isNeverHashed(normalized)) {
+      out[normalized] = value;
+    }
+  }
+  return out;
+}
+
 export function loadHashes(cwd: string): TemplateHashes {
   const hashesPath = getHashesPath(cwd);
   if (!fs.existsSync(hashesPath)) {
@@ -92,8 +103,8 @@ export function loadHashes(cwd: string): TemplateHashes {
       (parsed as { hashes: unknown }).hashes !== null
     ) {
       const stored = parsed as StoredHashesV2;
-      // Defensive: enforce POSIX keys even if a writer slipped through.
-      return normalizeHashKeys(stored.hashes);
+      // Defensive: enforce POSIX keys and prune never-hashed library entries.
+      return stripNeverHashedKeys(normalizeHashKeys(stored.hashes));
     }
 
     // Legacy flat format (no __version) or unknown shape: discard.
@@ -112,7 +123,7 @@ export function saveHashes(cwd: string, hashes: TemplateHashes): void {
   const hashesPath = getHashesPath(cwd);
   const payload: StoredHashesV2 = {
     __version: HASHES_SCHEMA_VERSION,
-    hashes: normalizeHashKeys(hashes),
+    hashes: stripNeverHashedKeys(normalizeHashKeys(hashes)),
   };
   writeFileAtomic(hashesPath, JSON.stringify(payload, null, 2));
 }
@@ -259,6 +270,25 @@ export function getModificationStatus(
 }
 
 /**
+ * Prefixes that must NEVER exist in `.template-hashes.json` (even if carried
+ * over from an older manifest). Narrower than `EXCLUDE_FROM_HASH` because
+ * remote registry specs under `.trellis/spec/` are intentionally written via
+ * `updateHashes()`.
+ */
+const NEVER_HASH_PREFIXES = [".trellis/workflows/"];
+
+/**
+ * Returns true if a path belongs to a user-managed area that must never be
+ * persisted in `.template-hashes.json`.
+ */
+function isNeverHashed(relativePath: string): boolean {
+  const normalizedPath = toPosix(relativePath);
+  return NEVER_HASH_PREFIXES.some((prefix) =>
+    normalizedPath.startsWith(prefix),
+  );
+}
+
+/**
  * Patterns to exclude from hash tracking (only applied to the .trellis/ walk).
  */
 const EXCLUDE_FROM_HASH = [
@@ -270,6 +300,7 @@ const EXCLUDE_FROM_HASH = [
   "tasks/", // Task files (user data)
   ".current-task", // Current task marker (file, not directory)
   ".trellis/spec/", // User-customized spec files
+  ".trellis/workflows/", // User-managed workflow library
   ".backup-", // Backup directories
 ];
 
@@ -360,7 +391,16 @@ export function initializeHashes(
   options: InitializeHashesOptions = {},
 ): number {
   const { trackedPaths, merge = false } = options;
-  const hashes: TemplateHashes = merge ? loadHashes(cwd) : {};
+  const existingHashes = merge ? loadHashes(cwd) : {};
+  const hashes: TemplateHashes = { ...existingHashes };
+  const workflowGuideKey = toPosix(`${DIR_NAMES.WORKFLOW}/workflow.md`);
+  // On incremental re-init (e.g. adding a platform after `init --workflow kettu`),
+  // an unmanaged `.trellis/workflow.md` that was not written this run and had no
+  // prior manifest entry must stay unmanaged so `trellisx update` won't clobber it.
+  const preserveUnmanagedWorkflowGuide =
+    merge &&
+    !(trackedPaths?.has(workflowGuideKey) ?? false) &&
+    !(workflowGuideKey in existingHashes);
 
   // Platform + root files: hash only paths actually written this run.
   if (trackedPaths) {
@@ -386,6 +426,9 @@ export function initializeHashes(
   // data-loss bug this contract addresses.
   const files = collectFiles(cwd, ".trellis");
   for (const relativePath of files) {
+    if (preserveUnmanagedWorkflowGuide && relativePath === workflowGuideKey) {
+      continue;
+    }
     const fullPath = path.join(cwd, relativePath);
     try {
       const content = fs.readFileSync(fullPath, "utf-8");

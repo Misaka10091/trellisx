@@ -2448,8 +2448,8 @@ describe("regression: agent-session Trellis update hint", () => {
     );
 
     expect(output).toContain("Trellis update available: 0.5.0 -> 0.5.9");
-    expect(output).toContain("run trellis update");
-    expect(output).not.toContain("run trellis upgrade");
+    expect(output).toContain("run trellisx update");
+    expect(output).not.toContain("run trellisx upgrade");
     expect(output).toContain("SESSION CONTEXT");
   });
 
@@ -4886,7 +4886,7 @@ print(json.dumps({
   function writeFakeTrellisCli(body: string): NodeJS.ProcessEnv {
     const binDir = path.join(tmpDir, "fake-bin");
     fs.mkdirSync(binDir, { recursive: true });
-    const shimPath = path.join(binDir, "trellis");
+    const shimPath = path.join(binDir, "trellisx");
     fs.writeFileSync(shimPath, `#!/bin/sh\n${body}`, "utf-8");
     fs.chmodSync(shimPath, 0o755);
     return {
@@ -4978,7 +4978,7 @@ print(json.dumps({
       // Inside the notice, not merely somewhere in the payload: a hint the
       // assistant is not told to say out loud never reaches the maintainer.
       expect(firstReplyNotice(context)).toContain(
-        "Trellis update available: 0.5.0 -> 0.5.9, run trellis update",
+        "Trellis update available: 0.5.0 -> 0.5.9, run trellisx update",
       );
       expect(firstReplyNotice(context)).toContain(
         "on its own line in that same reply",

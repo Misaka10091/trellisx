@@ -16,10 +16,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import {
-  kettuWorkflowMdTemplate,
-  workflowMdTemplate,
-} from "../templates/trellis/index.js";
+import { getBundledHostWorkflows } from "../hosts/index.js";
+import { workflowMdTemplate } from "../templates/trellis/index.js";
 import {
   TIMEOUTS,
   TEMPLATE_INDEX_URL,
@@ -41,7 +39,7 @@ import {
  * design.md "Durable-state contract").
  */
 export const NATIVE_WORKFLOW_ID = "native";
-export const KETTU_WORKFLOW_ID = "kettu";
+export { KETTU_WORKFLOW_ID } from "../hosts/index.js";
 
 /**
  * Resolved workflow template entry.
@@ -99,15 +97,15 @@ const BUNDLED_WORKFLOWS: ResolvedWorkflowTemplate[] = [
     source: "bundled",
     content: workflowMdTemplate,
   },
-  {
-    id: KETTU_WORKFLOW_ID,
+  ...getBundledHostWorkflows().map<ResolvedWorkflowTemplate>((workflow) => ({
+    id: workflow.id,
     type: "workflow",
-    name: "Kettu Trellis Workflow",
-    description: "Coordinate Trellis planning, implementation and review across Kettu sessions",
-    path: "bundled:trellis/workflows/kettu.md",
+    name: workflow.name,
+    description: workflow.description,
+    path: workflow.bundledPath,
     source: "bundled",
-    content: kettuWorkflowMdTemplate,
-  },
+    content: workflow.content,
+  })),
 ];
 
 const BUNDLED_WORKFLOW_IDS = new Set(BUNDLED_WORKFLOWS.map(({ id }) => id));
@@ -167,7 +165,14 @@ export async function listWorkflowTemplates(
   errorMessage?: string;
 }> {
   const result = BUNDLED_WORKFLOWS.map<WorkflowTemplateListing>(
-    ({ id, type, name, description, path, source }) => ({ id, type, name, description, path, source }),
+    ({ id, type, name, description, path, source }) => ({
+      id,
+      type,
+      name,
+      description,
+      path,
+      source,
+    }),
   );
 
   let registry: RegistrySource | undefined;

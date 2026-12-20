@@ -408,7 +408,7 @@ def cmd_workflow(args: argparse.Namespace) -> int:
         print(colored(f"✓ Workflow set to: {workflow_id}", Colors.GREEN))
 
     # workflow_md_for_task warns on stderr itself when the selected variant
-    # file is missing (it can be saved later via `trellis workflow --save`).
+    # file is missing (it can be saved later via `trellisx workflow --save`).
     effective = workflow_md_for_task(repo_root, task_dir)
     try:
         effective_display = effective.relative_to(repo_root).as_posix()

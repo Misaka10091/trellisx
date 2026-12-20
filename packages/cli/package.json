@@ -1,13 +1,13 @@
 {
-  "name": "@misaka10091/kettu-trellis",
+  "name": "@misaka10091/trellisx",
   "version": "0.1.0",
   "description": "AI capabilities grow like ivy — Trellis provides the structure to guide them along a disciplined path",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "trellis": "./bin/trellis.js",
-    "tl": "./bin/trellis.js"
+    "trellisx": "./bin/trellisx.js",
+    "tlx": "./bin/trellisx.js"
   },
   "publishConfig": {
     "access": "public"
@@ -52,7 +52,7 @@
   "author": "Mindfold LLC",
   "license": "AGPL-3.0-only",
   "dependencies": {
-    "@misaka10091/kettu-trellis-core": "workspace:*",
+    "@misaka10091/trellisx-core": "workspace:*",
     "chalk": "^5.3.0",
     "commander": "^12.1.0",
     "figlet": "^1.9.4",
@@ -85,6 +85,6 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/Misaka10091/kettu-trellis.git"
+    "url": "https://github.com/Misaka10091/trellisx.git"
   }
 }

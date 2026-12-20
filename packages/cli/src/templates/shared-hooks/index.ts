@@ -48,7 +48,7 @@ export type SharedHookPlatform =
 /**
  * Which shared hooks each platform actually invokes. Single source of truth
  * for shared-hook distribution — `collectSharedHooks` reads this table, and
- * both `trellis init` and `trellis update` consume the map it returns.
+ * both `trellisx init` and `trellisx update` consume the map it returns.
  *
  * Routing rules encoded here:
  * - `session-start.py` — shipped by every platform with a SessionStart
@@ -91,7 +91,7 @@ export type SharedHookPlatform =
  *   `get_context.py --mode spec` pull mode instead.
  * - Claude Code `statusLine` is intentionally not installed by default.
  *   Users can add their own statusLine command in `.claude/settings.json`,
- *   or opt in to the Trellis one via `trellis init --with-statusline`
+ *   or opt in to the Trellis one via `trellisx init --with-statusline`
  *   (installed from `templates/claude/hooks/`, not from this table — no
  *   other platform has a statusLine event).
  * - ZCode (3.x) ships a workspace hook config at `.zcode/config.json` covering

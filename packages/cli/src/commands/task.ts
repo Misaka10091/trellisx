@@ -15,7 +15,7 @@ import {
   type TaskDetails,
   type TaskSummary,
   type TrellisRoot,
-} from "@misaka10091/kettu-trellis-core/task";
+} from "@misaka10091/trellisx-core/task";
 
 export interface TaskCommonOptions {
   cwd?: string;
@@ -152,10 +152,7 @@ export function runTaskGet(slug: string, options: TaskGetOptions): void {
   printTaskDetails(task, options.docs === true);
 }
 
-export function runTaskCreate(
-  title: string,
-  options: TaskCreateOptions,
-): void {
+export function runTaskCreate(title: string, options: TaskCreateOptions): void {
   const root = requireRoot(options.cwd);
   const contextId = resolveContextId(options.contextId);
   if (contextId !== undefined) {
@@ -199,10 +196,7 @@ function printLifecycleResult(
   );
 }
 
-export function runTaskStart(
-  slug: string,
-  options: TaskStatusOptions,
-): void {
+export function runTaskStart(slug: string, options: TaskStatusOptions): void {
   const root = requireRoot(options.cwd);
   const contextId = resolveContextId(options.contextId);
   const updated = startTask(
@@ -213,10 +207,7 @@ export function runTaskStart(
   printLifecycleResult(updated, "started", options);
 }
 
-export function runTaskFinish(
-  slug: string,
-  options: TaskStatusOptions,
-): void {
+export function runTaskFinish(slug: string, options: TaskStatusOptions): void {
   const root = requireRoot(options.cwd);
   const contextId = resolveContextId(options.contextId);
   const updated = finishTask(
@@ -227,10 +218,7 @@ export function runTaskFinish(
   printLifecycleResult(updated, "finished", options);
 }
 
-export function runTaskPause(
-  slug: string,
-  options: TaskStatusOptions,
-): void {
+export function runTaskPause(slug: string, options: TaskStatusOptions): void {
   const root = requireRoot(options.cwd);
   const contextId = resolveContextId(options.contextId);
   const updated = pauseTask(
@@ -241,10 +229,7 @@ export function runTaskPause(
   printLifecycleResult(updated, "paused", options);
 }
 
-export function runTaskArchive(
-  slug: string,
-  options: TaskCommonOptions,
-): void {
+export function runTaskArchive(slug: string, options: TaskCommonOptions): void {
   const root = requireRoot(options.cwd);
   const archived = archiveTask(root.repoRoot, slug);
   if (options.json) {
@@ -349,7 +334,9 @@ export function registerTaskCommand(program: Command): void {
   addCommonOptions(
     task
       .command("archive <slug>")
-      .description("Archive a task into .trellis/tasks/archive without git commit"),
+      .description(
+        "Archive a task into .trellis/tasks/archive without git commit",
+      ),
   ).action((slug: string, options: TaskCommonOptions) => {
     try {
       runTaskArchive(slug, options);

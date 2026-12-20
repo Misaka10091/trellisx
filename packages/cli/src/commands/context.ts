@@ -1,8 +1,16 @@
 import path from "node:path";
 import chalk from "chalk";
 import type { Command } from "commander";
-import { resolveTrellisRoot, type TrellisRoot } from "@misaka10091/kettu-trellis-core/task";
-import { getProjectContext } from "@misaka10091/kettu-trellis-core/workspace";
+import {
+  resolveTrellisRoot,
+  type TrellisRoot,
+} from "@misaka10091/trellisx-core/task";
+import { getProjectContext } from "@misaka10091/trellisx-core/workspace";
+import { CLI_BIN_NAME } from "../constants/version.js";
+import {
+  findBundledHostWorkflowContent,
+  getCliHostAdapters,
+} from "../hosts/index.js";
 
 export interface ContextCommandOptions {
   task?: string;
@@ -35,6 +43,7 @@ function requireRoot(cwd?: string): TrellisRoot {
 }
 
 function displayPath(repoRoot: string, file: string): string {
+  if (file.startsWith("bundled:")) return file;
   const relative = path.relative(repoRoot, file);
   if (!relative) return ".";
   return relative.split(path.sep).join("/");
@@ -48,6 +57,9 @@ export function runContext(options: ContextCommandOptions): void {
     ...(options.contextId === undefined
       ? {}
       : { contextId: options.contextId }),
+    hostAdapters: getCliHostAdapters(),
+    fallbackWorkflowContent: findBundledHostWorkflowContent,
+    cliBin: CLI_BIN_NAME,
   });
 
   if (options.json) {
@@ -74,8 +86,11 @@ export function runContext(options: ContextCommandOptions): void {
     console.log("Worktree: main");
   }
   console.log(
-    `Kettu host: ${context.isKettuHost ? "yes (KETTU_MCP_SESSION=1)" : "no"}`,
+    `Host: ${context.host.name}${context.host.detectedBy ? ` (${context.host.detectedBy})` : ""}`,
   );
+  if (context.hostHint) {
+    console.log(context.hostHint);
+  }
   console.log(`Developer: ${context.developer ?? "(unknown)"}`);
   console.log(
     `Workflow: ${workflow.id ?? "(default)"} (${workflow.source}) -> ${displayPath(context.repoRoot, workflow.path)}`,

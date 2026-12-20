@@ -115,70 +115,106 @@ Both regexes MUST use the `\1` backreference variant — `[workflow-state:([A-Za
 
 ---
 
-## Per-task workflow resolution
+## Per-task and host-aware workflow resolution
 
 `.trellis/workflow.md` is the **global** workflow. A task may pin a variant
 by storing `"workflow": "<id>"` in its task.json (writers: `task.py create
---workflow <id>`, `task.py workflow <id>` / `--clear`); variant bodies live
-in the user-managed library `.trellis/workflows/<id>.md`, populated by
-`trellis workflow --save <id>` (see `commands-workflow.md`). Every runtime
-consumer of workflow markdown resolves the path with the same rule, whose
-single source is `.trellis/scripts/common/workflow_selection.py`. It is a
-**precedence chain**, highest to lowest — each layer maps an id to
-`.trellis/workflows/<id>.md` and falls through when the id is unset, invalid
-(fails `^[A-Za-z0-9_-]+$`), or names a missing file:
+--workflow <id>`, `task.py workflow <id>` / `--clear`, `trellisx task create
+--workflow <id>`); variant bodies live in the user-managed library
+`.trellis/workflows/<id>.md`, populated by `trellisx workflow --save <id>` or
+seeded on default native `init` for bundled host workflows without touching
+`.template-hashes.json` (see `commands-workflow.md`). Every runtime consumer
+of workflow markdown resolves the path with the same 6-layer rule (single
+sources: `packages/core/src/workspace/workflow.ts` for TS Core/CLI and
+`.trellis/scripts/common/workflow_selection.py` for Python hooks/scripts),
+highest to lowest — each layer maps an id to `.trellis/workflows/<id>.md`
+(checking the current checkout first, then the linked git worktree's main
+checkout) and falls through when unset, invalid (fails `^[A-Za-z0-9_-]+$`),
+unsafe, or pointing at a missing file:
 
-1. **Per-task pin** — active task's task.json `workflow` (session-bound,
-   explicit; writers: `task.py create --workflow <id>`, `task.py workflow
-   <id>` / `--clear`). An invalid id or missing variant file emits one warning
-   line on **stderr** (never stdout — stdout is hook JSON) and then falls
-   through to the default chain below (it does not abort to global).
-2. **Personal override** — `.developer` `workflow=<id>` line. The `.developer`
-   file is gitignored and per-developer, so this is a local, un-committed
-   override that outranks the team default. Silent on miss (a default, not an
-   explicit per-task choice — a per-turn warning would be noise).
-3. **Team default** — config.yaml `default_workflow: <id>` (top-level key).
-   Committed, so the whole team shares it. Silent on miss.
-4. **Global** — `.trellis/workflow.md`.
+1. **Per-task pin (`task`)** — active task's `task.json` `workflow`
+   (session-bound, explicit). An invalid id or missing non-`native` variant
+   file emits one warning line on **stderr** (never stdout — stdout is hook
+   JSON) and falls through to the next layer.
+2. **Environment override (`env`)** — `TRELLIS_WORKFLOW` environment variable.
+   Silent on miss.
+3. **Personal override (`developer`)** — `.trellis/.developer` `workflow=<id>`
+   line (gitignored, per-developer; checked in current worktree first, then
+   main worktree). Silent on miss.
+4. **Team default (`config`)** — `.trellis/config.yaml` `default_workflow: <id>`
+   top-level scalar (supports optional whitespace before `:`, inline `#`
+   comments outside quotes, and matched surrounding single/double quotes, then
+   trimmed). Silent on miss.
+5. **Host auto-routing (`host`)** — active when host workflow routing is
+   enabled (default `true`; resolved from `TRELLIS_HOST_WORKFLOW_ROUTING`
+   first, then `config.yaml` top-level `host_workflow_routing`).
+   - Env var `TRELLIS_HOST_WORKFLOW_ROUTING` is strictly matched after
+     `trim().toLowerCase()` against `true/1/yes/on` → `true` and
+     `false/0/no/off` → `false` (**no** YAML quote/comment stripping); missing
+     or unrecognized values fall back to `config.yaml`.
+   - `config.yaml` `host_workflow_routing` parses the YAML top-level scalar
+     first, then applies the same boolean token set; missing or unrecognized
+     values fall back to default `true`.
+   - Detected host adapters with a default workflow (e.g.
+     `KETTU_MCP_SESSION=1` → `kettu`) check current worktree
+     `.trellis/workflows/<id>.md`, then main worktree
+     `.trellis/workflows/<id>.md`. TS Core/CLI may additionally fall back to
+     `fallbackWorkflowContent(id)` (`path: "bundled:host/<id>"`) for older
+     projects lacking the library file on disk. Silent on miss.
+6. **Global (`global`)** — `.trellis/workflow.md`.
 
-With neither a per-task pin nor the personal/team keys set, resolution is
-byte-identical to reading the global `.trellis/workflow.md` (the pre-feature
-behavior).
+### Explicit `native` suppression
 
-> **Precedence provenance (2026-07-23 colleague transcript)**: the personal >
-> team layering and "personal not in git, higher priority" come directly from
-> the transcript (16:44:23 team-shared config default; 16:44:39 personal layer,
-> not uploaded to git, higher priority). The implementation stores the personal
-> id in the existing gitignored `.developer` key-value file and places an
-> explicit per-task pin above that developer-wide default. See task
-> `07-24-workflow-config-default/prd.md`.
+In explicit layers 1–4 (`task`, `env`, `developer`, `config`), specifying
+`id === "native"` when `.trellis/workflows/native.md` is absent resolves
+directly to `.trellis/workflow.md` (`id: "native"`, `source` stays the
+explicit layer) and **stops falling through**. This guarantees users can
+deterministically suppress host auto-routing (e.g. `TRELLIS_WORKFLOW=native`
+or `.developer` `workflow=native` inside a Kettu session).
+
+### Linked git worktree & symlink safety boundary
+
+- Checkouts are probed in order: current worktree first, then main git
+  worktree (derived from `.git` file `gitdir:` → `commondir`).
+- Compatibility with a top-level symlinked `.trellis/` shared store is
+  preserved, while escapes **inside** `.trellis/` are strictly rejected across
+  all consumers (TS Core, Python, Pi, OpenCode) and CLI writers (`init` seeding
+  and `workflow --save`):
+  - `.trellis/workflows` (if present) must not be a symlink/reparse point, must
+    be a directory, and its `realpath` must remain within `realpath(.trellis)`.
+  - `.trellis/workflows/<id>.md` (if present, including dangling symlinks)
+    must not be a symlink/reparse point, must be a regular file, and its
+    `realpath` must remain within `realpath(.trellis/workflows)`.
+  - CLI writers additionally use exclusive creation (`flag: "wx"`) when not
+    overwriting with `--force` to prevent TOCTOU clobbering.
 
 The resolver never raises. The hooks additionally wrap the
 `common.workflow_selection` import itself in try/except and fall back to the
 global path (older installed projects may not ship the module; hooks must
 never crash the session).
 
-Consumers that resolve per-task:
+Consumers that resolve workflow selection:
 
 | Consumer | Serves |
 |---|---|
-| `shared-hooks/session-start.py` (`_resolve_workflow_md`) | SessionStart Phase Index (`<trellis-workflow>` block) |
+| `packages/core/src/workspace/workflow.ts` (`resolveEffectiveWorkflow`) | Native TS Core & `trellisx context --json` (6 layers + bundled fallback) |
+| `shared-hooks/session-start.py` (`_resolve_workflow_md`) | SessionStart Phase Index (`<trellis-workflow>` block; `Full guide:` echoes resolved path) |
 | `shared-hooks/inject-workflow-state.py` (`load_breadcrumbs`) | per-turn `[workflow-state:*]` breadcrumb bodies |
 | `scripts/common/workflow_phase.py` (`get_context.py --mode phase`) | phase/step detail bodies |
-| `opencode/plugins/inject-workflow-state.js` (`resolveWorkflowMd`) | per-turn breadcrumbs (JS port; mirrors the Python rule for the same inputs) |
-| `pi/extensions/trellis/index.ts.txt` (`resolveWorkflowMd`) | per-turn breadcrumbs (TS port; mirrors the Python rule for the same inputs) |
-| `codex/hooks/session-start.py` + `copilot/hooks/session-start.py` (`_resolve_workflow_md`) | platform-specific SessionStart Phase Index TOC |
+| `opencode/plugins/inject-workflow-state.js` (`resolveWorkflowMd`) | per-turn breadcrumbs (JS port; full 6-layer, worktree & symlink parity) |
+| `pi/extensions/trellis/index.ts.txt` (`resolveWorkflowMd`) | per-turn breadcrumbs (TS port; full 6-layer, worktree & symlink parity) |
+| `codex/hooks/session-start.py` + `copilot/hooks/session-start.py` (`_resolve_workflow_md`) | platform-specific SessionStart Phase Index TOC (`Full guide:` echoes resolved path) |
 
 Known degradation: the OMP extension keeps injecting the global
-`.trellis/workflow.md` regardless of per-task, personal, or team selection.
-Parity there is a tracked follow-up.
+`.trellis/workflow.md` regardless of per-task, env, personal, team, or host
+selection. Parity there is a tracked follow-up.
 
-Absent a per-task pin **and** the personal/team default keys, every consumer
-resolves to the global `.trellis/workflow.md` — output is byte-identical to a
-project without the feature.
+Absent a per-task pin, env override, personal/team default, and active host
+default, every consumer resolves to the global `.trellis/workflow.md` — output
+is byte-identical to a project without the feature.
 Variant files must satisfy the same parser contract as `workflow.md` (marker
 syntax above, `## Phase Index`, `#### X.Y` step headings, platform markers);
-`trellis workflow --save` warns at save time when markers are missing.
+`trellisx workflow --save` warns at save time when markers are missing.
 
 ---
 

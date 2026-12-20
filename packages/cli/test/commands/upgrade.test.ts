@@ -36,12 +36,12 @@ describe("upgrade command", () => {
       buildUpgradeCommand({ tag: "beta" }, "0.5.12", "darwin"),
     ).toMatchObject({
       command: "npm",
-      args: ["install", "-g", "@misaka10091/kettu-trellis@beta"],
+      args: ["install", "-g", "@misaka10091/trellisx@beta"],
       spawnOptions: { stdio: "inherit", shell: false },
-      displayCommand: "npm install -g @misaka10091/kettu-trellis@beta",
-      target: "@misaka10091/kettu-trellis@beta",
+      displayCommand: "npm install -g @misaka10091/trellisx@beta",
+      target: "@misaka10091/trellisx@beta",
       tag: "beta",
-      binaryCheckCommand: "which trellis",
+      binaryCheckCommand: "which trellisx",
     });
   });
 
@@ -50,12 +50,12 @@ describe("upgrade command", () => {
       buildUpgradeCommand({ tag: "beta" }, "0.5.12", "win32"),
     ).toMatchObject({
       command: "cmd.exe",
-      args: ["/d", "/s", "/c", "npm install -g @misaka10091/kettu-trellis@beta"],
+      args: ["/d", "/s", "/c", "npm install -g @misaka10091/trellisx@beta"],
       spawnOptions: { stdio: "inherit", shell: false },
-      displayCommand: "npm install -g @misaka10091/kettu-trellis@beta",
-      target: "@misaka10091/kettu-trellis@beta",
+      displayCommand: "npm install -g @misaka10091/trellisx@beta",
+      target: "@misaka10091/trellisx@beta",
       tag: "beta",
-      binaryCheckCommand: "where trellis",
+      binaryCheckCommand: "where trellisx",
     });
   });
 
@@ -67,7 +67,7 @@ describe("upgrade command", () => {
 
     expect(runner).not.toHaveBeenCalled();
     expect(log).toHaveBeenCalledWith(
-      expect.stringContaining("Run: npm install -g @misaka10091/kettu-trellis@latest"),
+      expect.stringContaining("Run: npm install -g @misaka10091/trellisx@latest"),
     );
 
     log.mockRestore();
@@ -86,7 +86,7 @@ describe("upgrade command", () => {
       expectedPlan.spawnOptions,
     );
     expect(log).toHaveBeenCalledWith(
-      expect.stringContaining("trellis --version"),
+      expect.stringContaining("trellisx --version"),
     );
     expect(log).toHaveBeenCalledWith(
       expect.stringContaining(expectedPlan.binaryCheckCommand),
@@ -102,7 +102,7 @@ describe("upgrade command", () => {
 
     await expect(upgrade({ tag: "latest" }, runner)).rejects.toThrow(
       new RegExp(
-        `npm install failed with exit code 1\\.[\\s\\S]*Troubleshooting:[\\s\\S]*Manual command: npm install -g @misaka10091/kettu-trellis@latest[\\s\\S]*npm config get prefix[\\s\\S]*${expectedPlan.binaryCheckCommand}`,
+        `npm install failed with exit code 1\\.[\\s\\S]*Troubleshooting:[\\s\\S]*Manual command: npm install -g @misaka10091/trellisx@latest[\\s\\S]*npm config get prefix[\\s\\S]*${expectedPlan.binaryCheckCommand}`,
       ),
     );
 

@@ -5,7 +5,7 @@ description: Use Trellis channel for live multi-agent collaboration, spawned wor
 
 # trellis-channel
 
-`trellis channel` is the local multi-agent collaboration runtime. Reach for it when agents need to talk through a durable event log, when a worker should be spawned as a peer process, when an in-flight worker needs interrupt / debugging, or when feedback should be recorded on a durable `--type forum` channel.
+`trellisx channel` is the local multi-agent collaboration runtime. Reach for it when agents need to talk through a durable event log, when a worker should be spawned as a peer process, when an in-flight worker needs interrupt / debugging, or when feedback should be recorded on a durable `--type forum` channel.
 
 Typical user signals: "和 codex/claude 讨论", "brainstorm with another agent", "spawn an implement/check worker", "let agent review", "open an issue board / changelog forum", "look at this thread", "channel is stuck / no output", "progress was truncated", "how do I write that channel command".
 
@@ -14,18 +14,18 @@ This skill is an index. Load only the reference file for the current job — do 
 ## First Commands
 
 ```bash
-trellis --version
-trellis channel --help
-trellis channel list --all
-trellis channel list --scope global --all
+trellisx --version
+trellisx channel --help
+trellisx channel list --all
+trellisx channel list --scope global --all
 ```
 
 If the user names a channel or thread, inspect it before asking for background:
 
 ```bash
-trellis channel forum <board> --scope global
-trellis channel thread <board> <thread> --scope global
-trellis channel context list <board> --scope global --thread <thread>
+trellisx channel forum <board> --scope global
+trellisx channel thread <board> <thread> --scope global
+trellisx channel context list <board> --scope global --thread <thread>
 ```
 
 ## Route By User Intent
@@ -42,7 +42,7 @@ trellis channel context list <board> --scope global --thread <thread>
 ## Core Rules
 
 - New forum channels use `--type forum`. A `thread` is one item inside a forum channel.
-- Use `--context-file` / `--context-raw` and `trellis channel context add/delete/list`. `--linked-context-*` is deprecated terminology.
+- Use `--context-file` / `--context-raw` and `trellisx channel context add/delete/list`. `--linked-context-*` is deprecated terminology.
 - Use `--stdin` or `--text-file` for long messages. Do not put long mixed Chinese/English text in the positional shell argument.
 - Pretty `messages` output is an operator dashboard and may truncate progress. Use `--raw` for audit.
 - `--as` is the speaker or worker handle, depending on the command. Use explicit, stable names when multiple agents or sessions are involved.
@@ -50,7 +50,7 @@ trellis channel context list <board> --scope global --thread <thread>
 - For brainstorm, do multiple pressure-test rounds. One answer plus one confirmation is review, not brainstorm.
 - **Dispatcher wait pattern**: use `--kind done` / `--kind turn_finished` (trellis-emitted system events), NOT a user `--tag` as the completion signal. CLI help lists `phase_done` / `question` as `--tag` examples but only `interrupt` is a reserved tag with hardcoded trellis behavior; the others are opaque user labels. Relying on a worker to run `send --tag <my_signal>` is unreliable — LLM workers commonly write the tag string into prose instead of running the actual CLI command. See `references/command-reference.md` "tag vs kind".
 - Forum channels are event-sourced. Do not parse `events.jsonl` first; use `forum`, `thread`, `messages --thread`, and `context list`.
-- `@misaka10091/kettu-trellis-core` owns reusable channel/thread state, event append, seq allocation, context/title projection, reducers, and task helpers. The CLI owns flags, terminal rendering, prompts, worker lifecycle, and process exits.
+- `@misaka10091/trellisx-core` owns reusable channel/thread state, event append, seq allocation, context/title projection, reducers, and task helpers. The CLI owns flags, terminal rendering, prompts, worker lifecycle, and process exits.
 
 ## Reference Files
 
@@ -64,4 +64,4 @@ trellis channel context list <board> --scope global --thread <thread>
 
 - One static review where a markdown file and prompt are enough.
 - Replacing normal tool calls with self-logging.
-- Long-term memory retrieval. Use durable forum channels for actionable issues, and `trellis mem` (the `trellis-session-insight` skill) for session/history search.
+- Long-term memory retrieval. Use durable forum channels for actionable issues, and `trellisx mem` (the `trellis-session-insight` skill) for session/history search.

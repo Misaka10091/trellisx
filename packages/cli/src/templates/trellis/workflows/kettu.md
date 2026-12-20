@@ -8,10 +8,10 @@ Use one Trellis task directory across planning, implementation, independent revi
 Prefer the native commands when they are available. On an installation that lacks these subcommands, use `python3 ./.trellis/scripts/get_context.py`, `task.py`, and `add_session.py` from the same scripts directory.
 
 ```sh
-trellis context --json
-trellis spec match <files...> --content
-trellis task get <slug> --docs --json
-trellis journal add --title "<title>" --summary "<summary>" --task <slug> --json
+trellisx context --json
+trellisx spec match <files...> --content
+trellisx task get <slug> --docs --json
+trellisx journal add --title "<title>" --summary "<summary>" --task <slug> --json
 ```
 
 ## Phase Index
@@ -75,7 +75,7 @@ Inspect the active task reference and its task.json. Restore a valid record or c
 
 #### 1.1 Define and approve the task
 
-After task-creation consent, create the task with `trellis task create <title> --description <description> --slug <slug>`. Record the goal, boundaries, and acceptance checks in `prd.md`. For complex work, add `design.md` and `implement.md` before requesting implementation approval. After approval, use `trellis task start <slug>` from the task-owning session: it flips `planning → in_progress` and points that session at the task, while preserving any other status such as `review`.
+After task-creation consent, create the task with `trellisx task create <title> --description <description> --slug <slug>`. Record the goal, boundaries, and acceptance checks in `prd.md`. For complex work, add `design.md` and `implement.md` before requesting implementation approval. After approval, use `trellisx task start <slug>` from the task-owning session: it flips `planning → in_progress` and points that session at the task, while preserving any other status such as `review`.
 
 ## Phase 2: Execute
 
@@ -103,4 +103,4 @@ Use the workflow's Independent Check node or a separate read-only session with a
 
 #### 4.1 Accept, record, and archive
 
-Present the result and check output for acceptance. Then use `trellis task finish <slug>` (or `trellis task pause <slug>`) to clear this session's active-task pointer without changing `task.json.status`, use `trellis journal add` to record the outcome, and use `trellis task archive <slug>` to mark the task `completed`, record `completedAt`, clear remaining pointers, and move it to `.trellis/tasks/archive/YYYY-MM/`. Follow the project's commit policy separately; archiving does not commit.
+Present the result and check output for acceptance. Then use `trellisx task finish <slug>` (or `trellisx task pause <slug>`) to clear this session's active-task pointer without changing `task.json.status`, use `trellisx journal add` to record the outcome, and use `trellisx task archive <slug>` to mark the task `completed`, record `completedAt`, clear remaining pointers, and move it to `.trellis/tasks/archive/YYYY-MM/`. Follow the project's commit policy separately; archiving does not commit.

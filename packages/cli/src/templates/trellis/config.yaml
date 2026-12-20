@@ -55,7 +55,7 @@ max_journal_lines: 2000
 #-------------------------------------------------------------------------------
 
 # Declare packages for monorepo projects.
-# Trellis auto-detects workspaces during `trellis init`, but you can also
+# Trellis auto-detects workspaces during `trellisx init`, but you can also
 # configure them manually here.
 #
 # packages:
@@ -81,20 +81,29 @@ max_journal_lines: 2000
 #-------------------------------------------------------------------------------
 # Team-shared default workflow for tasks that do not pin one. The id names a
 # variant file in `.trellis/workflows/<id>.md` (populate it with
-# `trellis workflow --save <id>`). This value is committed, so the whole team
+# `trellisx workflow --save <id>`). This value is committed, so the whole team
 # shares the same default. A per-developer override lives in the gitignored
 # `.developer` file as a `workflow=<id>` line and takes precedence over this.
 #
-# Resolution precedence: per-task (task.json `workflow`) > personal
-# (`.developer` `workflow=`) > this `default_workflow` > global
+# Resolution precedence: per-task (task.json `workflow`) > env
+# (`TRELLIS_WORKFLOW`) > personal (`.developer` `workflow=`) > this
+# `default_workflow` > host auto-routing (when enabled) > global
 # `.trellis/workflow.md`.
 #
 # default_workflow: native
+#
+# Auto-route to a host-specific workflow (e.g. `.trellis/workflows/kettu.md`
+# when running inside Kettu with KETTU_MCP_SESSION=1) if no explicit task,
+# env (`TRELLIS_WORKFLOW`), developer, or `default_workflow` override is set.
+# Set to `false` (or `TRELLIS_HOST_WORKFLOW_ROUTING=0`) to always use
+# `.trellis/workflow.md`.
+#
+# host_workflow_routing: true
 
 #-------------------------------------------------------------------------------
 # Channel worker OOM guard
 #-------------------------------------------------------------------------------
-# Default safeguards for `trellis channel spawn` workers. The guard runs
+# Default safeguards for `trellisx channel spawn` workers. The guard runs
 # at spawn time (cleans expired idle workers, then enforces the live-worker
 # budget) and inside each supervisor (self-terminates a worker that stays
 # continuously idle past `idle_timeout`).
@@ -139,7 +148,7 @@ channel:
 # research sub-agent work, edit `model` / `model_reasoning_effort` directly
 # on the generated `.codex/agents/trellis-*.toml` files (see the commented
 # hint lines in those files) — there is no config.yaml knob for this,
-# `trellis update` preserves your edits across regeneration.
+# `trellisx update` preserves your edits across regeneration.
 #
 # codex:
 #   dispatch_mode: auto  # or "inline"; legacy alias: "sub-agent"

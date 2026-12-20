@@ -12,6 +12,7 @@ Provides:
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import json
 import os
 
@@ -40,7 +41,29 @@ from .workflow_phase import (
 
 # Backward-compatible alias — external modules import this name
 _run_git_command = run_git
-_KETTU_HOST_HINT = "Host: Kettu (prefer native trellis CLI with --json and Kettu start_session for sub-tasks)"
+_KETTU_HOST_HINT = "Host: Kettu (prefer native trellisx CLI with --json and Kettu start_session for sub-tasks)"
+_HOST_SPECS: tuple[dict[str, str], ...] = (
+    {
+        "id": "kettu",
+        "name": "Kettu",
+        "env_key": "KETTU_MCP_SESSION",
+        "env_value": "1",
+        "hint": _KETTU_HOST_HINT,
+    },
+)
+
+
+def _detect_host(env: Mapping[str, str] | None = None) -> dict[str, str] | None:
+    """Detect a known runtime host from environment variables."""
+    source = os.environ if env is None else env
+    for spec in _HOST_SPECS:
+        if source.get(spec["env_key"]) == spec["env_value"]:
+            return {
+                "id": spec["id"],
+                "name": spec["name"],
+                "hint": spec["hint"],
+            }
+    return None
 
 
 # =============================================================================
@@ -79,17 +102,17 @@ def main() -> None:
     )
 
     args = parser.parse_args()
-    is_kettu = os.environ.get("KETTU_MCP_SESSION") == "1"
+    host = _detect_host()
 
     if args.mode == "record":
         if args.json:
             context = get_context_record_json()
-            if is_kettu:
-                context["host"] = "Kettu"
+            if host:
+                context["host"] = host["name"]
             print(json.dumps(context, indent=2, ensure_ascii=False))
         else:
-            if is_kettu:
-                print(_KETTU_HOST_HINT)
+            if host:
+                print(host["hint"])
             print(get_context_text_record())
     elif args.mode == "packages":
         if args.json:
@@ -137,15 +160,15 @@ def main() -> None:
             print(f"No spec files declare paths matching {args.file}.")
     else:
         if args.json:
-            if is_kettu:
+            if host:
                 context = get_context_json()
-                context["host"] = "Kettu"
+                context["host"] = host["name"]
                 print(json.dumps(context, indent=2, ensure_ascii=False))
             else:
                 output_json()
         else:
-            if is_kettu:
-                print(_KETTU_HOST_HINT)
+            if host:
+                print(host["hint"])
             output_text()
 
 

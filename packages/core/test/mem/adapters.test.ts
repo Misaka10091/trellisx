@@ -6,7 +6,7 @@
  * `homedir()` at a per-suite tmpdir before any mem module resolves.
  *
  * Migrated from the CLI `mem-platforms` suite when the adapters moved into
- * `@misaka10091/kettu-trellis-core/mem`.
+ * `@misaka10091/trellisx-core/mem`.
  */
 
 import {

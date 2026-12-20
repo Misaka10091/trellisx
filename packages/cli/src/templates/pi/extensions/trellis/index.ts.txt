@@ -2,6 +2,7 @@ import {
   accessSync,
   constants,
   existsSync,
+  lstatSync,
   readFileSync,
   readdirSync,
   realpathSync,
@@ -9,6 +10,7 @@ import {
 } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import {
+  basename,
   delimiter,
   dirname,
   extname,
@@ -16,6 +18,7 @@ import {
   join,
   relative,
   resolve,
+  sep,
 } from "node:path";
 import { homedir } from "node:os";
 import { spawn, spawnSync } from "node:child_process";
@@ -1086,7 +1089,7 @@ function contextKey(input?: unknown, ctx?: PiExtensionContext): string | null {
  *
  * A session pointer is not always something the user typed. `task.py` now
  * refuses to store a ref that leaves the project, but a session file written
- * before that fix can still hold one, and `trellis update` does not rewrite
+ * before that fix can still hold one, and `trellisx update` does not rewrite
  * session files — so a poisoned pointer outlives the upgrade that closed the
  * writer. Both sides are resolved so a task directory symlinked outside is
  * refused too, but the original `candidate` is returned on success: callers do
@@ -1127,36 +1130,189 @@ function readTaskDir(root: string, key: string | null): string | null {
 
 // ── Workflow State Breadcrumb ─────────────────────────────────────────
 const WORKFLOW_ID_RE = /^[A-Za-z0-9_-]+$/;
-const DEFAULT_WORKFLOW_RE =
-  /^default_workflow:\s*(['"]?)([A-Za-z0-9_-]+)\1\s*(?:#.*)?$/m;
+const NATIVE_WORKFLOW_ID = "native";
+const TRUE_CONFIG_VALUES = new Set(["true", "yes", "1", "on"]);
+const FALSE_CONFIG_VALUES = new Set(["false", "no", "0", "off"]);
+
+function parseBoolToken(raw: string | null | undefined): boolean | null {
+  if (typeof raw !== "string") return null;
+  const normalized = raw.trim().toLowerCase();
+  if (TRUE_CONFIG_VALUES.has(normalized)) return true;
+  if (FALSE_CONFIG_VALUES.has(normalized)) return false;
+  return null;
+}
+
+function parseYamlScalar(raw: string): string {
+  return unquoteYaml(stripInlineComment(raw).trim()).trim();
+}
+
+function readWorkspaceScalar(
+  root: string,
+  key: "default_workflow" | "host_workflow_routing",
+): string | null {
+  const pattern = new RegExp(`^${key}\\s*:(.*)$`);
+  let found: string | null = null;
+  for (const line of readText(join(root, ".trellis", "config.yaml")).split(
+    /\r?\n/,
+  )) {
+    const match = pattern.exec(line);
+    if (!match) continue;
+    const value = parseYamlScalar(match[1] ?? "");
+    found = value || null;
+  }
+  return found;
+}
+
+function isWithinReal(baseReal: string, targetReal: string): boolean {
+  const rel = relative(baseReal, targetReal);
+  return (
+    rel === "" ||
+    (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
+  );
+}
+
+function realpathSafe(target: string): string | null {
+  try {
+    return realpathSync(target);
+  } catch {
+    return null;
+  }
+}
+
+function linkedMainRoot(root: string): string | null {
+  const marker = join(root, ".git");
+  let markerStat;
+  try {
+    markerStat = lstatSync(marker);
+  } catch {
+    return null;
+  }
+  if (!markerStat.isFile() || markerStat.isSymbolicLink()) return null;
+  const gitdir = /^gitdir: (.+)$/.exec(readText(marker).trimEnd())?.[1];
+  if (!gitdir || gitdir.includes("\0")) return null;
+  const adminPath = resolve(root, gitdir);
+  try {
+    if (!lstatSync(adminPath).isDirectory()) return null;
+  } catch {
+    return null;
+  }
+  const admin = realpathSafe(adminPath);
+  if (!admin) return null;
+  const worktrees = dirname(admin);
+  const gitDir = dirname(worktrees);
+  if (basename(worktrees) !== "worktrees" || basename(gitDir) !== ".git")
+    return null;
+  const common = readText(join(admin, "commondir")).trimEnd();
+  const backlink = readText(join(admin, "gitdir")).trimEnd();
+  if (!common || common.includes("\0") || !backlink || backlink.includes("\0"))
+    return null;
+  const commonReal = realpathSafe(resolve(admin, common));
+  const backlinkReal = realpathSafe(resolve(admin, backlink));
+  const markerReal = realpathSafe(marker);
+  if (!commonReal || !backlinkReal || !markerReal) return null;
+  if (relative(commonReal, gitDir) !== "" || relative(backlinkReal, markerReal) !== "")
+    return null;
+  try {
+    if (!lstatSync(join(gitDir, "HEAD")).isFile()) return null;
+  } catch {
+    return null;
+  }
+  return dirname(gitDir);
+}
+
+function worktreeCheckouts(root: string): string[] {
+  const main = linkedMainRoot(root);
+  return main ? [root, main] : [root];
+}
+
+function isHostWorkflowRoutingEnabled(root: string): boolean {
+  const parsedEnv = parseBoolToken(process.env.TRELLIS_HOST_WORKFLOW_ROUTING);
+  if (parsedEnv !== null) return parsedEnv;
+  const parsedConfig = parseBoolToken(
+    readWorkspaceScalar(root, "host_workflow_routing"),
+  );
+  return parsedConfig ?? true;
+}
+
+function detectHostWorkflowId(): string {
+  return process.env.KETTU_MCP_SESSION === "1" ? "kettu" : "";
+}
+
+function variantInCheckout(checkout: string, workflowId: string): string {
+  const trellisDir = join(checkout, ".trellis");
+  const trellisReal = realpathSafe(trellisDir);
+  if (!trellisReal) return "";
+
+  const workflowsDir = join(trellisDir, "workflows");
+  let dirStat;
+  try {
+    dirStat = lstatSync(workflowsDir);
+  } catch {
+    return "";
+  }
+  if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) return "";
+  const workflowsReal = realpathSafe(workflowsDir);
+  if (!workflowsReal || !isWithinReal(trellisReal, workflowsReal)) return "";
+
+  const candidate = join(workflowsDir, `${workflowId}.md`);
+  let fileStat;
+  try {
+    fileStat = lstatSync(candidate);
+  } catch {
+    return "";
+  }
+  if (fileStat.isSymbolicLink() || !fileStat.isFile()) return "";
+  const candidateReal = realpathSafe(candidate);
+  if (!candidateReal || !isWithinReal(workflowsReal, candidateReal)) return "";
+  return candidate;
+}
 
 function workflowVariant(root: string, workflowId: string): string {
   if (!WORKFLOW_ID_RE.test(workflowId)) return "";
-  const path = join(root, ".trellis", "workflows", `${workflowId}.md`);
-  return exists(path) ? path : "";
+  for (const checkout of worktreeCheckouts(root)) {
+    const found = variantInCheckout(checkout, workflowId);
+    if (found) return found;
+  }
+  return "";
+}
+
+function resolveExplicitWorkflow(
+  root: string,
+  rawId: string,
+  globalPath: string,
+): string {
+  const id = rawId.trim();
+  if (!id || !WORKFLOW_ID_RE.test(id)) return "";
+  const variant = workflowVariant(root, id);
+  if (variant) return variant;
+  if (id === NATIVE_WORKFLOW_ID) return globalPath;
+  return "";
 }
 
 function developerWorkflowId(root: string): string {
-  for (const line of readText(join(root, ".trellis", ".developer")).split(
-    /\r?\n/,
-  )) {
-    if (line.startsWith("workflow="))
-      return line.slice("workflow=".length).trim();
+  for (const checkout of worktreeCheckouts(root)) {
+    for (const line of readText(join(checkout, ".trellis", ".developer")).split(
+      /\r?\n/,
+    )) {
+      if (line.startsWith("workflow=")) {
+        const value = line.slice("workflow=".length).trim();
+        if (value) return value;
+      }
+    }
   }
   return "";
 }
 
 function configDefaultWorkflowId(root: string): string {
-  return (
-    readText(join(root, ".trellis", "config.yaml")).match(
-      DEFAULT_WORKFLOW_RE,
-    )?.[2] ?? ""
-  );
+  return readWorkspaceScalar(root, "default_workflow") ?? "";
 }
 
 /** Mirrors common/workflow_selection.py without spawning another Python
- * process on every Pi turn. Invalid or missing selections fall through. */
+ * process on every Pi turn: task -> TRELLIS_WORKFLOW -> developer -> config ->
+ * host auto-routing -> global. Explicit `native` resolves to global
+ * workflow.md to suppress host auto-routing. */
 function resolveWorkflowMd(root: string, key: string | null): string {
+  const globalPath = join(root, ".trellis", "workflow.md");
   const taskDir = readTaskDir(root, key);
   let workflowId = "";
   if (taskDir) {
@@ -1164,22 +1320,46 @@ function resolveWorkflowMd(root: string, key: string | null): string {
       const task = JSON.parse(
         readText(join(taskDir, "task.json")),
       ) as JsonObject;
-      workflowId = typeof task.workflow === "string" ? task.workflow : "";
+      workflowId =
+        typeof task.workflow === "string" ? task.workflow.trim() : "";
     } catch {}
   }
   if (workflowId) {
-    const pinned = workflowVariant(root, workflowId);
-    if (pinned) return pinned;
-    console.error(
-      `Warning: active task selects workflow ${JSON.stringify(workflowId)} but .trellis/workflows/ has no matching file; using default workflow resolution`,
-    );
+    if (!WORKFLOW_ID_RE.test(workflowId)) {
+      console.error(
+        `Warning: active task selects invalid workflow ${JSON.stringify(workflowId)}; using default workflow resolution`,
+      );
+    } else {
+      const pinned = resolveExplicitWorkflow(root, workflowId, globalPath);
+      if (pinned) return pinned;
+      console.error(
+        `Warning: active task selects workflow ${JSON.stringify(workflowId)} but .trellis/workflows/ has no matching file; using default workflow resolution`,
+      );
+    }
   }
 
-  const personal = workflowVariant(root, developerWorkflowId(root));
-  if (personal) return personal;
-  const team = workflowVariant(root, configDefaultWorkflowId(root));
-  if (team) return team;
-  return join(root, ".trellis", "workflow.md");
+  const envId =
+    typeof process.env.TRELLIS_WORKFLOW === "string"
+      ? process.env.TRELLIS_WORKFLOW
+      : "";
+  for (const candidate of [
+    envId,
+    developerWorkflowId(root),
+    configDefaultWorkflowId(root),
+  ]) {
+    const resolved = resolveExplicitWorkflow(root, candidate, globalPath);
+    if (resolved) return resolved;
+  }
+
+  if (isHostWorkflowRoutingEnabled(root)) {
+    const hostId = detectHostWorkflowId();
+    if (hostId) {
+      const hostVariant = workflowVariant(root, hostId);
+      if (hostVariant) return hostVariant;
+    }
+  }
+
+  return globalPath;
 }
 
 const WF_RE =
@@ -2225,7 +2405,7 @@ export default function trellisExtension(pi: {
                 "- Install a community subagent package: pi install -l npm:@tintinweb/pi-subagents",
             },
           ],
-          details: { agent: agentName, error: "not a trellis workflow agent" },
+          details: { agent: agentName, error: "not a trellisx workflow agent" },
         };
       }
       const mode = input.mode ?? "single";

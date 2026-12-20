@@ -19,7 +19,7 @@ import {
 } from "../commands/workflow.js";
 import { registerChannelCommand } from "../commands/channel/index.js";
 import { DIR_NAMES } from "../constants/paths.js";
-import { PACKAGE_NAME, VERSION } from "../constants/version.js";
+import { CLI_BIN_NAME, PACKAGE_NAME, VERSION } from "../constants/version.js";
 import { compareVersions } from "../utils/compare-versions.js";
 import { getConfiguredPlatforms } from "../configurators/index.js";
 import { AI_TOOLS } from "../types/ai-tools.js";
@@ -46,7 +46,7 @@ function checkForUpdates(cwd: string): void {
         `\n⚠️  Trellis update available: ${projectVersion} → ${cliVersion}`,
       ),
     );
-    console.error(chalk.gray(`   Run: trellis update\n`));
+    console.error(chalk.gray(`   Run: ${CLI_BIN_NAME} update\n`));
   } else if (comparison < 0) {
     // CLI is older than project - CLI needs updating
     console.error(
@@ -54,7 +54,7 @@ function checkForUpdates(cwd: string): void {
         `\n⚠️  Your CLI (${cliVersion}) is older than project (${projectVersion})`,
       ),
     );
-    console.error(chalk.gray(`   Run: trellis upgrade\n`));
+    console.error(chalk.gray(`   Run: ${CLI_BIN_NAME} upgrade\n`));
   }
 }
 
@@ -70,7 +70,7 @@ if (
 const program = new Command();
 
 program
-  .name("trellis")
+  .name(CLI_BIN_NAME)
   .description(
     "AI-assisted development workflow framework for Cursor, Claude Code and more",
   )
@@ -270,7 +270,9 @@ program
 
 program
   .command("restore")
-  .description("Restore the exact project state saved by `trellis ablate`")
+  .description(
+    `Restore the exact project state saved by \`${CLI_BIN_NAME} ablate\``,
+  )
   .option("-y, --yes", "Skip confirmation prompt")
   .option("--dry-run", "Preview restoration and check conflicts")
   .action(async (options: Record<string, unknown>) => {
@@ -294,7 +296,7 @@ program
 program
   .command("mem")
   .description(
-    "Search/recall AI conversation history across Claude Code, Codex, OpenCode, Pi (run 'trellis mem help' for subcommands and flags)",
+    `Search/recall AI conversation history across Claude Code, Codex, OpenCode, Pi (run '${CLI_BIN_NAME} mem help' for subcommands and flags)`,
   )
   .allowUnknownOption(true)
   .helpOption(false)
@@ -344,7 +346,9 @@ const workflowCommand = program
   .action(async (id: string | undefined, options: Record<string, unknown>) => {
     try {
       if (id && options.template && id !== options.template) {
-        throw new WorkflowCommandError("Specify one workflow id, either positionally or with --template.");
+        throw new WorkflowCommandError(
+          "Specify one workflow id, either positionally or with --template.",
+        );
       }
       await runWorkflowCommand({
         template: id ?? (options.template as string | undefined),

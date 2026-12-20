@@ -4,8 +4,11 @@ import type { Command } from "commander";
 import {
   matchSpecsForFiles,
   normalizeSpecInputPath,
-} from "@misaka10091/kettu-trellis-core/spec";
-import { resolveTrellisRoot, type TrellisRoot } from "@misaka10091/kettu-trellis-core/task";
+} from "@misaka10091/trellisx-core/spec";
+import {
+  resolveTrellisRoot,
+  type TrellisRoot,
+} from "@misaka10091/trellisx-core/task";
 
 export interface SpecMatchCommandOptions {
   content?: boolean;
@@ -60,7 +63,9 @@ export function runSpecMatch(
   const maxChars = parseMaxChars(options.maxChars);
   for (const file of files) {
     if (normalizeSpecInputPath(root.repoRoot, file) === null) {
-      throw new Error(`File path is invalid or escapes the repository: ${file}`);
+      throw new Error(
+        `File path is invalid or escapes the repository: ${file}`,
+      );
     }
   }
 
@@ -82,9 +87,7 @@ export function runSpecMatch(
     return;
   }
   for (const match of result.matches) {
-    const description = match.description
-      ? ` — ${match.description}`
-      : "";
+    const description = match.description ? ` — ${match.description}` : "";
     const truncated = match.truncated === true ? " (truncated)" : "";
     console.log(`${match.relPath}${description}${truncated}`);
     if (options.content === true && match.content !== undefined) {

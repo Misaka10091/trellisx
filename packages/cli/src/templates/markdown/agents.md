@@ -16,6 +16,6 @@ If you're using Codex or another agent-capable tool, additional project-scoped h
 - `.agents/skills/` — reusable Trellis skills
 - `.codex/agents/` — optional custom subagents
 
-Managed by Trellis. Edits outside this block are preserved; edits inside may be overwritten by a future `trellis update`.
+Managed by Trellis. Edits outside this block are preserved; edits inside may be overwritten by a future `trellisx update`.
 
 <!-- TRELLIS:END -->

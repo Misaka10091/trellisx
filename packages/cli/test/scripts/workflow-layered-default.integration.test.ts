@@ -18,24 +18,18 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { findPython } from "../utils/python.js";
 
 const TEMPLATE_SCRIPTS = path.resolve(
   __dirname,
   "../../src/templates/trellis/scripts",
 );
 
-function hasPython(): boolean {
-  try {
-    execFileSync("python3", ["--version"], { stdio: "ignore" });
-    return true;
-  } catch {
-    return false;
-  }
-}
+const python = findPython();
 
 interface RepoOpts {
   config?: string;
@@ -80,16 +74,37 @@ const DRIVER = [
   "print(Path(p).relative_to(repo).as_posix())",
 ].join("\n");
 
-function resolve(tmp: string, taskDir: string | null): string {
-  const r = spawnSync("python3", ["-c", DRIVER, tmp, taskDir ?? ""], {
+function cleanWorkflowEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  delete env.TRELLIS_WORKFLOW;
+  delete env.TRELLIS_HOST_WORKFLOW_ROUTING;
+  delete env.KETTU_MCP_SESSION;
+  return { ...env, ...extra };
+}
+
+function resolveWithEnv(
+  tmp: string,
+  taskDir: string | null,
+  extraEnv: Record<string, string> = {},
+): { stdout: string; stderr: string } {
+  const r = spawnSync(python ?? "", ["-c", DRIVER, tmp, taskDir ?? ""], {
     cwd: tmp,
+    env: cleanWorkflowEnv(extraEnv),
     encoding: "utf-8",
   });
   expect(r.status, r.stderr).toBe(0);
-  return r.stdout.trim();
+  return { stdout: r.stdout.trim(), stderr: r.stderr };
 }
 
-describe.skipIf(!hasPython())("layered workflow default resolution", () => {
+function resolve(
+  tmp: string,
+  taskDir: string | null,
+  extraEnv: Record<string, string> = {},
+): string {
+  return resolveWithEnv(tmp, taskDir, extraEnv).stdout;
+}
+
+describe.skipIf(!python)("layered workflow default resolution", () => {
   let tmp: string;
   beforeEach(() => {
     tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "wf-layered-"));
@@ -170,8 +185,9 @@ describe.skipIf(!hasPython())("layered workflow default resolution", () => {
       config: "default_workflow: tdd\n",
       taskWorkflow: "../../etc/passwd",
     });
-    const r = spawnSync("python3", ["-c", DRIVER, tmp, taskDir ?? ""], {
+    const r = spawnSync(python ?? "", ["-c", DRIVER, tmp, taskDir ?? ""], {
       cwd: tmp,
+      env: cleanWorkflowEnv(),
       encoding: "utf-8",
     });
     expect(r.status, r.stderr).toBe(0);
@@ -185,10 +201,10 @@ describe.skipIf(!hasPython())("layered workflow default resolution", () => {
       developer: "name=x\nworkflow=native\n",
     });
 
-    const env = { ...process.env, TRELLIS_CONTEXT_ID: "workflow-command-test" };
+    const env = cleanWorkflowEnv({ TRELLIS_CONTEXT_ID: "workflow-command-test" });
     const taskScript = path.join(tmp, ".trellis", "scripts", "task.py");
     const create = spawnSync(
-      "python3",
+      python ?? "",
       [
         taskScript,
         "create",
@@ -214,7 +230,7 @@ describe.skipIf(!hasPython())("layered workflow default resolution", () => {
       "channel",
     );
 
-    const change = spawnSync("python3", [taskScript, "workflow", "tdd"], {
+    const change = spawnSync(python ?? "", [taskScript, "workflow", "tdd"], {
       cwd: tmp,
       encoding: "utf-8",
       env,
@@ -222,7 +238,7 @@ describe.skipIf(!hasPython())("layered workflow default resolution", () => {
     expect(change.status, change.stderr).toBe(0);
     expect(JSON.parse(fs.readFileSync(taskJson, "utf-8")).workflow).toBe("tdd");
 
-    const clear = spawnSync("python3", [taskScript, "workflow", "--clear"], {
+    const clear = spawnSync(python ?? "", [taskScript, "workflow", "--clear"], {
       cwd: tmp,
       encoding: "utf-8",
       env,
@@ -234,5 +250,210 @@ describe.skipIf(!hasPython())("layered workflow default resolution", () => {
     expect(clear.stdout).toContain(
       "Effective workflow: .trellis/workflows/native.md",
     );
+  });
+
+  it("supports 6-layer host auto-routing, TRELLIS_WORKFLOW, routing switch and native suppression", () => {
+    const taskDir = setupRepo(tmp, {
+      variants: ["kettu", "tdd", "envwf", "pinned"],
+      taskWorkflow: "pinned",
+    });
+
+    // 1. task > env > host
+    expect(
+      resolve(tmp, taskDir, {
+        TRELLIS_WORKFLOW: "envwf",
+        KETTU_MCP_SESSION: "1",
+      }),
+    ).toBe(".trellis/workflows/pinned.md");
+
+    // 2. env > developer > config > host
+    setupRepo(tmp, {
+      config: "default_workflow: tdd\n",
+      developer: "name=x\nworkflow=tdd\n",
+      variants: ["kettu", "tdd", "envwf"],
+    });
+    expect(
+      resolve(tmp, null, {
+        TRELLIS_WORKFLOW: "envwf",
+        KETTU_MCP_SESSION: "1",
+      }),
+    ).toBe(".trellis/workflows/envwf.md");
+
+    // 3. host auto-routing when explicit layers are absent
+    fs.writeFileSync(path.join(tmp, ".trellis", "config.yaml"), "");
+    fs.writeFileSync(path.join(tmp, ".trellis", ".developer"), "name=x\n");
+    expect(resolve(tmp, null, { KETTU_MCP_SESSION: "1" })).toBe(
+      ".trellis/workflows/kettu.md",
+    );
+    expect(resolve(tmp, null, { KETTU_MCP_SESSION: "true" })).toBe(
+      ".trellis/workflow.md",
+    );
+
+    // 4. host_workflow_routing config and TRELLIS_HOST_WORKFLOW_ROUTING env override
+    fs.writeFileSync(
+      path.join(tmp, ".trellis", "config.yaml"),
+      "host_workflow_routing: false\n",
+    );
+    expect(resolve(tmp, null, { KETTU_MCP_SESSION: "1" })).toBe(
+      ".trellis/workflow.md",
+    );
+    expect(
+      resolve(tmp, null, {
+        KETTU_MCP_SESSION: "1",
+        TRELLIS_HOST_WORKFLOW_ROUTING: "yes",
+      }),
+    ).toBe(".trellis/workflows/kettu.md");
+    fs.writeFileSync(
+      path.join(tmp, ".trellis", "config.yaml"),
+      "host_workflow_routing: true\n",
+    );
+    expect(
+      resolve(tmp, null, {
+        KETTU_MCP_SESSION: "1",
+        TRELLIS_HOST_WORKFLOW_ROUTING: "0",
+      }),
+    ).toBe(".trellis/workflow.md");
+
+    // 5. native explicit suppression across task, env, developer, config without native.md
+    fs.writeFileSync(
+      path.join(tmp, ".trellis", "tasks", "t1", "task.json"),
+      JSON.stringify({ id: "t1", status: "in_progress", workflow: "native" }),
+    );
+    const taskNative = resolveWithEnv(tmp, taskDir, { KETTU_MCP_SESSION: "1" });
+    expect(taskNative.stdout).toBe(".trellis/workflow.md");
+    expect(taskNative.stderr).toBe("");
+
+    expect(
+      resolve(tmp, null, {
+        KETTU_MCP_SESSION: "1",
+        TRELLIS_WORKFLOW: "native",
+      }),
+    ).toBe(".trellis/workflow.md");
+
+    fs.writeFileSync(
+      path.join(tmp, ".trellis", ".developer"),
+      "name=x\nworkflow=native\n",
+    );
+    expect(resolve(tmp, null, { KETTU_MCP_SESSION: "1" })).toBe(
+      ".trellis/workflow.md",
+    );
+
+    fs.writeFileSync(path.join(tmp, ".trellis", ".developer"), "name=x\n");
+    fs.writeFileSync(
+      path.join(tmp, ".trellis", "config.yaml"),
+      "default_workflow: native\n",
+    );
+    expect(resolve(tmp, null, { KETTU_MCP_SESSION: "1" })).toBe(
+      ".trellis/workflow.md",
+    );
+  });
+
+  it("matches strict env boolean tokens and quoted YAML scalars", () => {
+    setupRepo(tmp, { variants: ["kettu", "native"] });
+    const matrix: {
+      config: string;
+      envValue: string;
+      expected: string;
+    }[] = [
+      { config: "host_workflow_routing: false\n", envValue: "invalid", expected: ".trellis/workflow.md" },
+      { config: "host_workflow_routing: true\n", envValue: '"0"', expected: ".trellis/workflows/kettu.md" },
+      { config: "host_workflow_routing: true\n", envValue: "0 # off", expected: ".trellis/workflows/kettu.md" },
+      { config: "host_workflow_routing: false\n", envValue: "YeS", expected: ".trellis/workflows/kettu.md" },
+    ];
+    for (const row of matrix) {
+      fs.writeFileSync(path.join(tmp, ".trellis", "config.yaml"), row.config);
+      expect(
+        resolve(tmp, null, {
+          KETTU_MCP_SESSION: "1",
+          TRELLIS_HOST_WORKFLOW_ROUTING: row.envValue,
+        }),
+        `${row.config.trim()} + ${row.envValue}`,
+      ).toBe(row.expected);
+    }
+
+    fs.writeFileSync(
+      path.join(tmp, ".trellis", "config.yaml"),
+      'default_workflow : " native " # spaced key\n',
+    );
+    expect(resolve(tmp, null, { KETTU_MCP_SESSION: "1" })).toBe(
+      ".trellis/workflows/native.md",
+    );
+  });
+
+  it("rejects symlinked workflows dirs, variant files, dangling links, and main-worktree links", () => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "trellis-outside-"));
+    const mainDir = fs.mkdtempSync(path.join(os.tmpdir(), "trellis-main-"));
+    const wtParent = fs.mkdtempSync(path.join(os.tmpdir(), "trellis-wt-"));
+    const wtDir = path.join(wtParent, "wt");
+    const trySymlinkFile = (target: string, linkPath: string): boolean => {
+      try {
+        fs.symlinkSync(target, linkPath, "file");
+        return true;
+      } catch (err) {
+        if (["EPERM", "EACCES"].includes((err as NodeJS.ErrnoException).code ?? "")) {
+          return false;
+        }
+        throw err;
+      }
+    };
+    const dirLinkType = process.platform === "win32" ? "junction" : "dir";
+    try {
+      const outsideWfDir = path.join(outside, "wfs");
+      fs.mkdirSync(outsideWfDir, { recursive: true });
+      fs.writeFileSync(path.join(outsideWfDir, "kettu.md"), "EXTERNAL DIR");
+      const outsideFile = path.join(outside, "kettu.md");
+      fs.writeFileSync(outsideFile, "EXTERNAL FILE");
+
+      // 1. Symlinked/junctioned .trellis/workflows directory
+      setupRepo(tmp, {});
+      const wfDir = path.join(tmp, ".trellis", "workflows");
+      fs.rmSync(wfDir, { recursive: true, force: true });
+      fs.symlinkSync(outsideWfDir, wfDir, dirLinkType);
+      expect(resolve(tmp, null, { KETTU_MCP_SESSION: "1" })).toBe(".trellis/workflow.md");
+
+      // 2. Symlinked .trellis/workflows/kettu.md file
+      fs.rmSync(wfDir, { recursive: true, force: true });
+      fs.mkdirSync(wfDir, { recursive: true });
+      if (trySymlinkFile(outsideFile, path.join(wfDir, "kettu.md"))) {
+        expect(resolve(tmp, null, { KETTU_MCP_SESSION: "1" })).toBe(".trellis/workflow.md");
+      }
+
+      // 3. Dangling symlink
+      fs.rmSync(path.join(wfDir, "kettu.md"), { force: true });
+      if (trySymlinkFile(path.join(outside, "missing.md"), path.join(wfDir, "kettu.md"))) {
+        expect(resolve(tmp, null, { KETTU_MCP_SESSION: "1" })).toBe(".trellis/workflow.md");
+      }
+
+      // 4. Linked git worktree where main worktree holds symlinked/junctioned workflows dir (and file)
+      const git = (cwd: string, ...args: string[]) => {
+        const r = spawnSync("git", args, { cwd, encoding: "utf-8" });
+        expect(r.status, r.stderr).toBe(0);
+      };
+      git(mainDir, "init", "-q", "-b", "main");
+      git(mainDir, "config", "user.email", "t@example.com");
+      git(mainDir, "config", "user.name", "Test");
+      fs.writeFileSync(path.join(mainDir, "README.md"), "init\n");
+      git(mainDir, "add", "README.md");
+      git(mainDir, "commit", "-q", "-m", "init");
+      git(mainDir, "worktree", "add", "-q", "-b", "wt", wtDir);
+
+      setupRepo(mainDir, {});
+      setupRepo(wtDir, {});
+      const mainWfDir = path.join(mainDir, ".trellis", "workflows");
+      fs.rmSync(mainWfDir, { recursive: true, force: true });
+      fs.symlinkSync(outsideWfDir, mainWfDir, dirLinkType);
+      expect(resolve(wtDir, null, { KETTU_MCP_SESSION: "1" })).toBe(".trellis/workflow.md");
+
+      fs.rmSync(mainWfDir, { recursive: true, force: true });
+      fs.mkdirSync(mainWfDir, { recursive: true });
+      if (trySymlinkFile(outsideFile, path.join(mainWfDir, "kettu.md"))) {
+        expect(resolve(wtDir, null, { KETTU_MCP_SESSION: "1" })).toBe(".trellis/workflow.md");
+      }
+    } finally {
+      spawnSync("git", ["worktree", "remove", "--force", wtDir], { cwd: mainDir });
+      fs.rmSync(outside, { recursive: true, force: true });
+      fs.rmSync(mainDir, { recursive: true, force: true });
+      fs.rmSync(wtParent, { recursive: true, force: true });
+    }
   });
 });

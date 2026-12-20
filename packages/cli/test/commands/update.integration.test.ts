@@ -61,7 +61,7 @@ import { compareVersions } from "../../src/utils/compare-versions.js";
 import { DIR_NAMES, FILE_NAMES, PATHS } from "../../src/constants/paths.js";
 
 // Upstream 0.4.x–0.6.x migration replay tests assume CLI VERSION >= 0.6.0.
-// Skip them while kettu-trellis is on its 0.1.x initial release line.
+// Skip them while trellisx is on its 0.1.x initial release line.
 const SKIP_UPSTREAM_06X_MIGRATION_TESTS = compareVersions(VERSION, "0.6.0") < 0;
 import { computeHash } from "../../src/utils/template-hash.js";
 import { workflowMdTemplate } from "../../src/templates/trellis/index.js";

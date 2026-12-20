@@ -43,7 +43,7 @@ function teardown(env: TmpEnv): void {
   else process.env.TRELLIS_CHANNEL_ROOT = env.oldRoot;
   if (env.oldProject === undefined) delete process.env.TRELLIS_CHANNEL_PROJECT;
   else process.env.TRELLIS_CHANNEL_PROJECT = env.oldProject;
-  fs.rmSync(env.tmpDir, { recursive: true, force: true });
+  fs.rmSync(env.tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 }
 
 async function waitForWarning(

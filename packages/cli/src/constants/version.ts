@@ -22,3 +22,5 @@ const packageJson: PackageJson = JSON.parse(
 
 export const VERSION: string = packageJson.version;
 export const PACKAGE_NAME: string = packageJson.name;
+export const CLI_BIN_NAME = "trellisx";
+export const CLI_BIN_ALIAS = "tlx";

@@ -1,12 +1,12 @@
 /**
- * Public surface for `@misaka10091/kettu-trellis-core/mem` — reusable retrieval and
+ * Public surface for `@misaka10091/trellisx-core/mem` — reusable retrieval and
  * dialogue-context extraction over persisted Claude Code / Codex / Devin CLI /
  * OpenCode sessions.
  *
  * This subpackage is intentionally NOT re-exported from the root
- * `@misaka10091/kettu-trellis-core` barrel. Import it explicitly:
+ * `@misaka10091/trellisx-core` barrel. Import it explicitly:
  *
- *   import { searchMemSessions } from "@misaka10091/kettu-trellis-core/mem";
+ *   import { searchMemSessions } from "@misaka10091/trellisx-core/mem";
  *
  * v1 scope: persisted-session search and context extraction only. It does not
  * read channel / forum / thread event logs and has no cursor / pagination.

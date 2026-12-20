@@ -88,9 +88,62 @@ describe.skipIf(!python)("Kettu hook execution", () => {
   it.each(["shared-hooks", "codex/hooks", "copilot/hooks"])("adds host guidance in %s only for KETTU_MCP_SESSION=1", (folder) => {
     const file = `${folder}/session-start.py`;
     const input = { hook_event_name: "SessionStart", session_id: "kettu-fixture" };
-    expect(hook(file, input, { KETTU_MCP_SESSION: "1" })).toContain("Host: Kettu (prefer native trellis CLI with --json");
+    expect(hook(file, input, { KETTU_MCP_SESSION: "1" })).toContain("Host: Kettu (prefer native trellisx CLI with --json");
     expect(hook(file, input, { KETTU_MCP_SESSION: "true" })).not.toContain("Host: Kettu");
   });
+
+  it.each(["shared-hooks", "codex/hooks", "copilot/hooks"])(
+    "reports resolved workflow path in Full guide: for %s (global, variant, main-worktree fallback)",
+    (folder) => {
+      const file = `${folder}/session-start.py`;
+      const input = { hook_event_name: "SessionStart", session_id: "guide-fixture" };
+
+      // Global workflow.md
+      expect(hook(file, input)).toContain("Full guide: .trellis/workflow.md.");
+
+      // Local variant .trellis/workflows/kettu.md via host auto-routing
+      const wfDir = path.join(root, ".trellis", "workflows");
+      fs.mkdirSync(wfDir, { recursive: true });
+      fs.copyFileSync(path.join(templates, "trellis", "workflows", "kettu.md"), path.join(wfDir, "kettu.md"));
+      expect(hook(file, input, { KETTU_MCP_SESSION: "1" })).toContain(
+        "Full guide: .trellis/workflows/kettu.md.",
+      );
+
+      // Main-worktree fallback path via real git worktree
+      const wtParent = fs.mkdtempSync(path.join(os.tmpdir(), "trellis-hook-wt-"));
+      const wtRoot = path.join(wtParent, "wt");
+      try {
+        const git = (cwd: string, ...args: string[]) => {
+          const r = spawnSync("git", args, { cwd, encoding: "utf-8" });
+          expect(r.status, r.stderr).toBe(0);
+        };
+        git(root, "init", "-q", "-b", "main");
+        git(root, "config", "user.email", "t@example.com");
+        git(root, "config", "user.name", "Test");
+        fs.writeFileSync(path.join(root, "README.md"), "init\n");
+        git(root, "add", "README.md");
+        git(root, "commit", "-q", "-m", "init");
+        git(root, "worktree", "add", "-q", "-b", "wt", wtRoot);
+
+        fs.cpSync(path.join(templates, "trellis", "scripts"), path.join(wtRoot, ".trellis", "scripts"), { recursive: true });
+        fs.copyFileSync(path.join(templates, "trellis", "workflows", "kettu.md"), path.join(wtRoot, ".trellis", "workflow.md"));
+
+        const result = spawnSync(python ?? "", ["-X", "utf8", path.join(templates, file)], {
+          cwd: wtRoot,
+          env: { ...env, KETTU_MCP_SESSION: "1" },
+          input: JSON.stringify({ cwd: wtRoot, ...input }),
+          encoding: "utf-8",
+          timeout: 15_000,
+        });
+        expect(result.status, result.stderr || result.error?.message).toBe(0);
+        const expectedMainGuide = path.join(fs.realpathSync(root), ".trellis", "workflows", "kettu.md").replace(/\\/g, "/");
+        expect(result.stdout).toContain(`Full guide: ${expectedMainGuide}.`);
+      } finally {
+        spawnSync("git", ["worktree", "remove", "--force", wtRoot], { cwd: root });
+        fs.rmSync(wtParent, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 describe("shared-hooks capability table", () => {
