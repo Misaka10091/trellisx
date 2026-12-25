@@ -202,6 +202,143 @@ export function scrubHooksJson(
   };
 }
 
+const ANTIGRAVITY_HOOKS_PREFIX = ".agents/plugins/trellis/hooks/";
+const ANTIGRAVITY_FLAT_EVENTS = new Set([
+  "SessionStart",
+  "PreInvocation",
+  "PostInvocation",
+  "Stop",
+]);
+
+function isTrellisAntigravityCommand(
+  command: string,
+  deletedPaths: readonly string[],
+): boolean {
+  const trimmed = command.trim();
+  if (trimmed.length === 0) return false;
+  const tokens = trimmed.split(/\s+/);
+  const lastToken = tokens[tokens.length - 1].replace(/^["']|["']$/g, "");
+  if (lastToken.length === 0) return false;
+
+  const hookPaths = deletedPaths.filter((p) =>
+    p.startsWith(ANTIGRAVITY_HOOKS_PREFIX),
+  );
+  for (const fullPath of hookPaths) {
+    const fileName = fullPath.slice(ANTIGRAVITY_HOOKS_PREFIX.length);
+    if (
+      lastToken === fullPath ||
+      lastToken.endsWith("/" + fullPath) ||
+      lastToken === `./hooks/${fileName}` ||
+      lastToken === `hooks/${fileName}`
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Scrub Antigravity's `.agents/plugins/trellis/hooks.json`.
+ *
+ * Removes Trellis `./hooks/*.py` handlers from the `"trellis"` namespace (and
+ * drops `"trellis"` when no event handlers remain), leaving any user-added
+ * hook namespaces untouched. Returns `fullyEmpty: true` only when the root
+ * object becomes `{}`.
+ */
+export function scrubAntigravityHooksJson(
+  content: string,
+  deletedPaths: readonly string[],
+): ScrubResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    return { content, fullyEmpty: false };
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { content, fullyEmpty: false };
+  }
+
+  const root = parsed as Record<string, unknown>;
+  const trellisBlock = root.trellis;
+
+  if (
+    trellisBlock !== null &&
+    typeof trellisBlock === "object" &&
+    !Array.isArray(trellisBlock)
+  ) {
+    const blockObj = { ...(trellisBlock as Record<string, unknown>) };
+    let hasRemainingEvent = false;
+
+    for (const key of Object.keys(blockObj)) {
+      if (key === "enabled") continue;
+      const value = blockObj[key];
+      if (!Array.isArray(value)) {
+        hasRemainingEvent = true;
+        continue;
+      }
+
+      if (ANTIGRAVITY_FLAT_EVENTS.has(key)) {
+        const filtered = value.filter((entry) => {
+          const cmd = getEntryCommand(entry);
+          return !(
+            cmd !== null && isTrellisAntigravityCommand(cmd, deletedPaths)
+          );
+        });
+        if (filtered.length === 0) {
+          // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+          delete blockObj[key];
+        } else {
+          blockObj[key] = filtered;
+          hasRemainingEvent = true;
+        }
+      } else {
+        const filteredGroups: unknown[] = [];
+        for (const group of value) {
+          if (group === null || typeof group !== "object") {
+            filteredGroups.push(group);
+            continue;
+          }
+          const groupObj = group as Record<string, unknown>;
+          const inner = groupObj.hooks;
+          if (!Array.isArray(inner)) {
+            filteredGroups.push(group);
+            continue;
+          }
+          const filteredInner = inner.filter((entry) => {
+            const cmd = getEntryCommand(entry);
+            return !(
+              cmd !== null && isTrellisAntigravityCommand(cmd, deletedPaths)
+            );
+          });
+          if (filteredInner.length > 0) {
+            filteredGroups.push({ ...groupObj, hooks: filteredInner });
+          }
+        }
+        if (filteredGroups.length === 0) {
+          // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+          delete blockObj[key];
+        } else {
+          blockObj[key] = filteredGroups;
+          hasRemainingEvent = true;
+        }
+      }
+    }
+
+    if (!hasRemainingEvent) {
+      delete root.trellis;
+    } else {
+      root.trellis = blockObj;
+    }
+  }
+
+  const fullyEmpty = Object.keys(root).length === 0;
+  return {
+    content: JSON.stringify(root, null, 2) + "\n",
+    fullyEmpty,
+  };
+}
+
 /**
  * Scrub `.opencode/package.json`:
  * - remove `dependencies["@opencode-ai/plugin"]`

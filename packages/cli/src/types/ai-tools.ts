@@ -303,17 +303,20 @@ export const AI_TOOLS: Record<AITool, AIToolConfig> = {
   antigravity: {
     name: "Antigravity",
     templateDirs: ["common", "antigravity"],
-    configDir: ".agent/workflows",
-    extraManagedPaths: [".agent/skills"],
+    configDir: ".agents/plugins/trellis",
+    supportsAgentSkills: true,
+    // Keep legacy paths managed so `trellis update` / `trellis uninstall`
+    // can clean up pre-plugin `.agent/` installs.
+    extraManagedPaths: [".agent/workflows", ".agent/skills"],
     cliFlag: "antigravity",
     defaultChecked: false,
-    hasPythonHooks: false,
+    hasPythonHooks: true,
     templateContext: {
-      cmdRefPrefix: "/",
-      executorAI: "Bash scripts or file reads",
-      userActionLabel: "Workflows",
-      agentCapable: false,
-      hasHooks: false,
+      cmdRefPrefix: "/trellis-",
+      executorAI: "Bash scripts or tool calls",
+      userActionLabel: "Skills",
+      agentCapable: true,
+      hasHooks: true,
       cliFlag: "antigravity",
     },
   },

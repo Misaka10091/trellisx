@@ -642,28 +642,54 @@ describe("configurePlatform", () => {
     }
   });
 
-  it("configurePlatform('antigravity') creates .agent/workflows directory", async () => {
+  it("configurePlatform('antigravity') creates native plugin layout and shared .agents/skills", async () => {
     await configurePlatform("antigravity", tmpDir);
-    expect(fs.existsSync(path.join(tmpDir, ".agent", "workflows"))).toBe(true);
+    expect(
+      fs.existsSync(path.join(tmpDir, ".agents", "plugins", "trellis", "plugin.json")),
+    ).toBe(true);
+    expect(
+      fs.existsSync(path.join(tmpDir, ".agents", "plugins", "trellis", "hooks.json")),
+    ).toBe(true);
+    expect(
+      fs.existsSync(path.join(tmpDir, ".agents", "plugins", "trellis", "agents", "trellis-implement.md")),
+    ).toBe(true);
+    expect(
+      fs.existsSync(path.join(tmpDir, ".agents", "plugins", "trellis", "hooks", "session-start.py")),
+    ).toBe(true);
+    expect(
+      fs.existsSync(path.join(tmpDir, ".agents", "skills", "trellis-check", "SKILL.md")),
+    ).toBe(true);
+    expect(fs.existsSync(path.join(tmpDir, ".agent", "workflows"))).toBe(false);
   });
 
-  it("configurePlatform('antigravity') writes all workflow templates from common source", async () => {
+  it("configurePlatform('antigravity') writes command skills under plugin root (start filtered)", async () => {
     await configurePlatform("antigravity", tmpDir);
 
     const expected = resolveCommands(AI_TOOLS.antigravity.templateContext);
-    const workflowsRoot = path.join(tmpDir, ".agent", "workflows");
+    expect(expected.some((c) => c.name === "start")).toBe(false);
+    const pluginSkillsRoot = path.join(
+      tmpDir,
+      ".agents",
+      "plugins",
+      "trellis",
+      "skills",
+    );
     const actualNames = fs
-      .readdirSync(workflowsRoot, { withFileTypes: true })
-      .filter((entry) => entry.isFile())
-      .map((entry) => entry.name.replace(/\.md$/, ""))
+      .readdirSync(pluginSkillsRoot, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
       .sort();
 
-    expect(actualNames).toEqual(expected.map((c) => c.name).sort());
+    expect(actualNames).toEqual(expected.map((c) => `trellis-${c.name}`).sort());
 
     for (const cmd of expected) {
-      const workflowPath = path.join(workflowsRoot, `${cmd.name}.md`);
-      expect(fs.existsSync(workflowPath)).toBe(true);
-      expect(fs.readFileSync(workflowPath, "utf-8")).toBe(cmd.content);
+      const skillPath = path.join(
+        pluginSkillsRoot,
+        `trellis-${cmd.name}`,
+        "SKILL.md",
+      );
+      expect(fs.existsSync(skillPath)).toBe(true);
+      expect(fs.readFileSync(skillPath, "utf-8")).toContain(cmd.content);
     }
   });
 

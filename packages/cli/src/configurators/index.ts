@@ -169,6 +169,16 @@ export function getConfiguredPlatforms(cwd: string): Set<AITool> {
   if (hasTrackedWindsurfTemplate || hasLegacyWindsurfTemplate) {
     platforms.add("devin");
   }
+  // Back-compat: Antigravity migrated from legacy .agent/workflows/ and
+  // .agent/skills/trellis-* to the native .agents/plugins/trellis/ layout.
+  const hasLegacyAntigravityTemplate = Object.keys(hashes).some(
+    (relativePath) =>
+      relativePath.startsWith(".agent/workflows/") ||
+      relativePath.startsWith(".agent/skills/trellis-"),
+  );
+  if (hasLegacyAntigravityTemplate) {
+    platforms.add("antigravity");
+  }
   return platforms;
 }
 

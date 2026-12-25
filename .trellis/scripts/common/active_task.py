@@ -35,7 +35,7 @@ DIR_SHELL_TICKETS = "shell-tickets"
 # platform that works today.
 DIR_LEGACY_CURSOR_SHELL_TICKETS = "cursor-shell"
 SHELL_TICKET_TTL_SECONDS = 30
-TASK_SESSION_COMMANDS = {"start", "current", "finish"}
+TASK_SESSION_COMMANDS = {"start", "create", "current", "finish"}
 
 _SESSION_KEYS = ("session_id", "sessionId", "sessionID")
 _CONVERSATION_KEYS = ("conversation_id", "conversationId", "conversationID")
@@ -59,6 +59,7 @@ _KNOWN_PLATFORMS = {
     "zcode",
     "snow",
     "dsh",
+    "antigravity",
 }
 
 # Every name below records how it was checked. Do NOT add a name by analogy
@@ -129,6 +130,10 @@ _ENV_CONVERSATION_KEYS: tuple[tuple[str, tuple[str, ...]], ...] = (
     # cursor-agent shell. Cursor's other path is the shell ticket below
     # (_lookup_shell_ticket_context_key), which is not Cursor-specific.
     ("cursor", ("CURSOR_CONVERSATION_ID", "CURSOR_CONVERSATIONID")),
+    # REAL (verified 2026-12-25 in live `agy 1.6.4` `run_command` child process):
+    # exports ANTIGRAVITY_CONVERSATION_ID matching hook payload `conversationId`
+    # (alongside ANTIGRAVITY_ROOT_CONVERSATION_ID).
+    ("antigravity", ("ANTIGRAVITY_CONVERSATION_ID",)),
 )
 _ENV_TRANSCRIPT_KEYS: tuple[tuple[str, tuple[str, ...]], ...] = (
     # REAL but HOOK-SCOPE ONLY (verified 2026-08-05): documented for Cursor hook
@@ -632,6 +637,26 @@ def resolve_context_key(
             return _context_key(platform_name or "session", "transcript", transcript_path)
 
     if allow_environment_context:
+        if platform_name is None:
+            antigravity_id = _string_value(os.environ.get("ANTIGRAVITY_CONVERSATION_ID"))
+            if antigravity_id:
+                ticket_key = _lookup_shell_ticket_context_key()
+                if ticket_key == _context_key(
+                    "antigravity", "conversation", antigravity_id
+                ):
+                    # Innermost Antigravity PreToolUse(run_command) wrote a
+                    # fresh ticket matching ANTIGRAVITY_CONVERSATION_ID — prefer
+                    # it over inherited outer CODEX_THREAD_ID / CLAUDE_CODE_SESSION_ID.
+                    return ticket_key
+                env_context_key = _lookup_env_context_key(platform_name)
+                if env_context_key:
+                    # If the env match came from Antigravity itself, a fresh
+                    # matching shell ticket (e.g. inner Cursor/Gemini) wins.
+                    if ticket_key and env_context_key.startswith("antigravity_"):
+                        return ticket_key
+                    return env_context_key
+                return ticket_key
+
         env_context_key = _lookup_env_context_key(platform_name)
         if env_context_key:
             return env_context_key

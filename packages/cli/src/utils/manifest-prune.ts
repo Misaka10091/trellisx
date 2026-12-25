@@ -37,6 +37,7 @@ import path from "node:path";
 import { collectPlatformTemplates } from "../configurators/index.js";
 import { FILE_NAMES } from "../constants/paths.js";
 import { getAllMigrations } from "../migrations/index.js";
+import { getBundledSkillTemplates } from "../templates/common/index.js";
 import { saveHashes } from "./template-hash.js";
 import { toPosix } from "./posix.js";
 import { TRELLIS_BLOCK_END, TRELLIS_BLOCK_START } from "./managed-paths.js";
@@ -48,6 +49,37 @@ export interface PruneResult {
   pruned: string[];
   /** The post-prune manifest (saved to disk only when `pruned.length > 0`). */
   hashes: TemplateHashes;
+}
+
+const LEGACY_ANTIGRAVITY_NAMES = [
+  "start",
+  "continue",
+  "finish-work",
+  "before-dev",
+  "brainstorm",
+  "break-loop",
+  "check",
+  "update-spec",
+] as const;
+
+/**
+ * Exact set of historical pre-plugin Antigravity template paths.
+ * Restricting preservation to known Trellis outputs prevents poisoned
+ * manifests from keeping user-authored `.agent/workflows/*` or
+ * `.agent/skills/trellis-*` files alive for uninstall to delete.
+ */
+function buildLegacyAntigravityKeys(): Set<string> {
+  const keys = new Set<string>();
+  for (const name of LEGACY_ANTIGRAVITY_NAMES) {
+    keys.add(`.agent/workflows/${name}.md`);
+    keys.add(`.agent/skills/trellis-${name}/SKILL.md`);
+  }
+  for (const skill of getBundledSkillTemplates()) {
+    for (const file of skill.files) {
+      keys.add(`.agent/skills/${skill.name}/${toPosix(file.relativePath)}`);
+    }
+  }
+  return keys;
 }
 
 /**
@@ -128,6 +160,9 @@ export function pruneOrphanManifestKeys(
 ): PruneResult {
   const persist = options.persist ?? true;
   const known = buildKnownKeys(configuredPlatforms);
+  const legacyAntigravityKeys = configuredPlatforms.includes("antigravity")
+    ? buildLegacyAntigravityKeys()
+    : undefined;
   const pruned: string[] = [];
   const kept: TemplateHashes = {};
 
@@ -149,6 +184,13 @@ export function pruneOrphanManifestKeys(
       continue;
     }
     if (known.has(key)) {
+      kept[key] = value;
+      continue;
+    }
+    // Preserve known legacy pre-plugin Antigravity keys while antigravity is
+    // configured so `update` keeps detecting the platform and `uninstall`
+    // can remove tracked legacy files without deleting user files.
+    if (legacyAntigravityKeys?.has(key)) {
       kept[key] = value;
       continue;
     }

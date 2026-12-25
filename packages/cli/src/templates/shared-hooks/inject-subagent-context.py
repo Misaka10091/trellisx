@@ -87,11 +87,33 @@ def find_repo_root(start_path: str) -> str | None:
     return None
 
 
+def _is_antigravity_payload(input_data: dict) -> bool:
+    """Detect Antigravity from distinctive camelCase hook payload fields."""
+    return (
+        isinstance(input_data.get("toolCall"), dict)
+        or isinstance(input_data.get("rootConversationId"), str)
+        or isinstance(input_data.get("artifactDirectoryPath"), str)
+        or input_data.get("hookEventName") == "PreInvocation"
+    )
+
+
+def _script_path_parts() -> set[str]:
+    script_path = Path(sys.argv[0])
+    parts = set(script_path.parts)
+    try:
+        parts.update(script_path.resolve().parts)
+    except OSError:
+        pass  # Keep raw argv[0] parts if path resolution fails.
+    return parts
+
+
 def _detect_platform(input_data: dict) -> str | None:
     if _hook_event_name(input_data) == "SubagentStart":
         return "codex"
     if isinstance(input_data.get("cursor_version"), str):
         return "cursor"
+    if _is_antigravity_payload(input_data):
+        return "antigravity"
     # CLAUDE_PROJECT_DIR is a compatibility alias that several hosts set
     # alongside their own variable — CodeBuddy, ZCode and Trae all do. It must
     # therefore be checked LAST, or every one of them is detected as claude and
@@ -116,7 +138,9 @@ def _detect_platform(input_data: dict) -> str | None:
     for env_name, platform in env_map.items():
         if os.environ.get(env_name):
             return platform
-    script_parts = set(Path(sys.argv[0]).parts)
+    script_parts = _script_path_parts()
+    if ".agents" in script_parts and "trellis" in script_parts:
+        return "antigravity"
     if ".claude" in script_parts:
         return "claude"
     if ".cursor" in script_parts:
@@ -762,13 +786,18 @@ Finish checklist and requirements:
 
 def get_research_context(repo_root: str, task_dir: str | None) -> str:
     """
-    Context for Research Agent — project structure overview for spec directories.
-
-    `task_dir` kept for signature parity with get_implement_context / get_check_context
-    so the dispatcher can call them uniformly.
+    Context for Research Agent — active task path (when available) plus
+    project structure overview for spec directories.
     """
-    _ = task_dir
     context_parts = []
+
+    if task_dir:
+        context_parts.append(
+            f"## Active Task\n\n"
+            f"Active task: `{task_dir}`\n\n"
+            f"Persist research findings to `{task_dir}/research/<topic>.md` "
+            f"(create `{task_dir}/research/` if needed)."
+        )
 
     # 1. Project structure overview (dynamically discover spec directories)
     spec_path = f"{DIR_WORKFLOW}/{DIR_SPEC}"
@@ -855,7 +884,7 @@ You are a documenter, not a reviewer.
 - Suggest improvements
 - Criticize implementation
 - Recommend refactoring
-- Modify any files
+- Modify code, specs, or any file outside `{{TASK_DIR}}/research/*.md` (persisting research findings into `{{TASK_DIR}}/research/` is allowed when an active task is set)
 
 ## Report Format
 
@@ -1057,6 +1086,18 @@ def _parse_hook_input(input_data: dict) -> tuple[str, str, dict]:
     - Gemini CLI: tool_name IS the agent name (BeforeTool matcher already filtered)
     - Kiro: agentSpawn hook, agent_name field at top level
     """
+    # Antigravity: PreToolUse with toolCall { name: "invoke_subagent", args: { TypeName, Prompt } }
+    tool_call = input_data.get("toolCall")
+    if isinstance(tool_call, dict) and tool_call.get("name") == "invoke_subagent":
+        args = tool_call.get("args")
+        if isinstance(args, dict):
+            subagent_type = _string_value(args.get("TypeName") or args.get("typeName"))
+            raw_prompt = args.get("Prompt")
+            if not isinstance(raw_prompt, str):
+                raw_prompt = args.get("prompt", "")
+            prompt = raw_prompt if isinstance(raw_prompt, str) else ""
+            return subagent_type, prompt, args
+
     tool_input = input_data.get("tool_input", {})
     if not isinstance(tool_input, dict):
         tool_input = input_data.get("toolInput", {})
@@ -1122,12 +1163,29 @@ def main():
     if not repo_root:
         sys.exit(0)
 
-    # Get current task directory (research doesn't require it)
-    task_dir = get_current_task(
-        repo_root,
-        input_data,
-        allow_single_session_fallback=True,
+    # Get current task directory (research doesn't require it).
+    # For Antigravity conversations, disable single-session and env fallbacks
+    # so a sub-agent dispatch in session B never borrows session A's task.
+    platform = _detect_platform(input_data)
+    has_antigravity_cid = bool(
+        _string_value(input_data.get("conversationId"))
+        or _string_value(input_data.get("rootConversationId"))
     )
+    if platform == "antigravity" and has_antigravity_cid:
+        task_dir = get_current_task(
+            repo_root,
+            input_data,
+            platform="antigravity",
+            allow_single_session_fallback=False,
+            allow_environment_context=False,
+            require_existing=True,
+        )
+    else:
+        task_dir = get_current_task(
+            repo_root,
+            input_data,
+            allow_single_session_fallback=True,
+        )
 
     # implement/check need task directory
     if subagent_type in AGENTS_REQUIRE_TASK:
@@ -1183,10 +1241,15 @@ def main():
         sys.exit(0)
 
     # Return updated input. Most platforms ignore unrecognized fields, so we
-    # include multiple formats. ZCode is stricter; live probing confirmed the
-    # nested Claude-compatible shape below reaches the sub-agent prompt.
-    updated = {**tool_input, "prompt": new_prompt}
-    if _detect_platform(input_data) == "zcode":
+    # include multiple formats. Antigravity and ZCode are stricter.
+    if platform == "antigravity":
+        # Strict protojson PreToolUse response: only decision + overwrite.
+        output = {
+            "decision": "allow",
+            "overwrite": {"Prompt": new_prompt},
+        }
+    elif platform == "zcode":
+        updated = {**tool_input, "prompt": new_prompt}
         output = {
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
@@ -1195,6 +1258,7 @@ def main():
             }
         }
     else:
+        updated = {**tool_input, "prompt": new_prompt}
         output = {
             # Claude Code / Qoder / CodeBuddy / Droid format
             "hookSpecificOutput": {

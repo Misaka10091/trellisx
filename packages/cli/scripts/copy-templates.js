@@ -13,7 +13,7 @@
  * - src/templates/opencode/ - OpenCode commands, agents, hooks
  * - src/templates/codex/ - Codex agents, hooks, config
  * - src/templates/kilo/ - Kilo CLI commands
- * - src/templates/antigravity/ - Antigravity workflows
+ * - src/templates/antigravity/ - Antigravity plugin manifest, hooks, agents
  * - src/templates/kiro/ - Kiro Code skills
  * - src/templates/gemini/ - Gemini CLI commands (TOML)
  * - src/templates/markdown/ - Markdown templates (spec, guides)

@@ -9,6 +9,7 @@
 
 import { describe, it, expect } from "vitest";
 import {
+  scrubAntigravityHooksJson,
   scrubHooksJson,
   scrubOpencodePackageJson,
   scrubPiSettings,
@@ -604,5 +605,100 @@ project_doc_fallback_filenames = ["AGENTS.md"]
     const { content, fullyEmpty } = scrubCodexConfigToml(newTemplate);
     expect(fullyEmpty).toBe(true);
     expect(content.trim()).toBe("");
+  });
+});
+
+describe("scrubAntigravityHooksJson", () => {
+  const AGY_DELETE_PATHS = [
+    ".agents/plugins/trellis/hooks/session-start.py",
+    ".agents/plugins/trellis/hooks/inject-workflow-state.py",
+    ".agents/plugins/trellis/hooks/inject-subagent-context.py",
+    ".agents/plugins/trellis/hooks/inject-spec-context.py",
+    ".agents/plugins/trellis/hooks/inject-shell-session-context.py",
+    ".agents/plugins/trellis/hooks.json",
+  ];
+
+  it("reports fullyEmpty when only trellis hooks exist", () => {
+    const raw = JSON.stringify({
+      trellis: {
+        SessionStart: [
+          { type: "command", command: "python ./hooks/session-start.py" },
+        ],
+        PreInvocation: [
+          {
+            type: "command",
+            command: "python ./hooks/inject-workflow-state.py",
+          },
+        ],
+        PreToolUse: [
+          {
+            matcher: "run_command",
+            hooks: [
+              {
+                type: "command",
+                command: "python ./hooks/inject-shell-session-context.py",
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const result = scrubAntigravityHooksJson(raw, AGY_DELETE_PATHS);
+    expect(result.fullyEmpty).toBe(true);
+    expect(JSON.parse(result.content)).toEqual({});
+  });
+
+  it("removes trellis namespace and preserves user-added hook namespaces", () => {
+    const raw = JSON.stringify({
+      trellis: {
+        SessionStart: [
+          { type: "command", command: "python ./hooks/session-start.py" },
+        ],
+      },
+      "my-linter": {
+        PostToolUse: [
+          {
+            matcher: "run_command",
+            hooks: [{ type: "command", command: "./scripts/lint.sh" }],
+          },
+        ],
+      },
+    });
+    const result = scrubAntigravityHooksJson(raw, AGY_DELETE_PATHS);
+    expect(result.fullyEmpty).toBe(false);
+    expect(JSON.parse(result.content)).toEqual({
+      "my-linter": {
+        PostToolUse: [
+          {
+            matcher: "run_command",
+            hooks: [{ type: "command", command: "./scripts/lint.sh" }],
+          },
+        ],
+      },
+    });
+  });
+
+  it("preserves user handlers added inside the trellis namespace", () => {
+    const raw = JSON.stringify({
+      trellis: {
+        SessionStart: [
+          { type: "command", command: "python ./hooks/session-start.py" },
+          { type: "command", command: "./custom-start.sh" },
+        ],
+      },
+    });
+    const result = scrubAntigravityHooksJson(raw, AGY_DELETE_PATHS);
+    expect(result.fullyEmpty).toBe(false);
+    expect(JSON.parse(result.content)).toEqual({
+      trellis: {
+        SessionStart: [{ type: "command", command: "./custom-start.sh" }],
+      },
+    });
+  });
+
+  it("leaves malformed JSON untouched", () => {
+    const result = scrubAntigravityHooksJson("{broken", AGY_DELETE_PATHS);
+    expect(result.fullyEmpty).toBe(false);
+    expect(result.content).toBe("{broken");
   });
 });

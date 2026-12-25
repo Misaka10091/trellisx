@@ -69,6 +69,7 @@ describe("isManagedPath", () => {
     expect(isManagedPath(".opencode/config.json")).toBe(true);
     expect(isManagedPath(".agents/skills/start/SKILL.md")).toBe(true);
     expect(isManagedPath(".codex/agents/check.toml")).toBe(true);
+    expect(isManagedPath(".agents/plugins/trellis/plugin.json")).toBe(true);
     expect(isManagedPath(".agent/workflows/start.md")).toBe(true);
     expect(isManagedPath(".kiro/skills/start/SKILL.md")).toBe(true);
     expect(isManagedPath(".devin/workflows/trellis-start.md")).toBe(true);
@@ -87,6 +88,7 @@ describe("isManagedPath", () => {
     expect(isManagedPath(".opencode")).toBe(true);
     expect(isManagedPath(".agents/skills")).toBe(true);
     expect(isManagedPath(".codex")).toBe(true);
+    expect(isManagedPath(".agents/plugins/trellis")).toBe(true);
     expect(isManagedPath(".agent/workflows")).toBe(true);
     expect(isManagedPath(".kiro/skills")).toBe(true);
     expect(isManagedPath(".devin/workflows")).toBe(true);
@@ -110,6 +112,7 @@ describe("isManagedPath", () => {
     expect(isManagedPath(".opencode-v2")).toBe(false);
     expect(isManagedPath(".agents/skills-backup")).toBe(false);
     expect(isManagedPath(".codex-backup")).toBe(false);
+    expect(isManagedPath(".agents/plugins/trellis-backup")).toBe(false);
     expect(isManagedPath(".agent/workflows-backup")).toBe(false);
     expect(isManagedPath(".kiro/skills-backup")).toBe(false);
     expect(isManagedPath(".devin/workflows-backup")).toBe(false);
@@ -320,7 +323,7 @@ describe("collectPlatformTemplates", () => {
     // Trellis writes there (shared with Codex) so a single skill set serves
     // both platforms — eliminates duplicate-skill warnings (issue #224).
     gemini: ".agents/skills",
-    antigravity: ".agent/skills",
+    antigravity: ".agents/skills",
     devin: ".devin/skills",
     qoder: ".qoder/skills",
     codebuddy: ".codebuddy/skills",

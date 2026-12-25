@@ -169,6 +169,7 @@ def should_skip_injection() -> bool:
         "COPILOT_NON_INTERACTIVE",
         "TRAE_NON_INTERACTIVE",
         "ZCODE_NON_INTERACTIVE",
+        "ANTIGRAVITY_NON_INTERACTIVE",
     ]
     return any(os.environ.get(var) == "1" for var in non_interactive_vars)
 
@@ -215,9 +216,35 @@ def _format_git_state(repo_root: Path) -> str:
     return f"Git: branch {branch}; {dirty_text}."
 
 
+def _is_antigravity_payload(input_data: dict) -> bool:
+    """Detect Antigravity from distinctive camelCase hook payload fields.
+
+    Never inspect ambient ANTIGRAVITY_CONVERSATION_ID here so an unrelated
+    host launched from an Antigravity shell keeps its own platform identity.
+    """
+    return (
+        isinstance(input_data.get("toolCall"), dict)
+        or isinstance(input_data.get("rootConversationId"), str)
+        or isinstance(input_data.get("artifactDirectoryPath"), str)
+        or input_data.get("hookEventName") == "PreInvocation"
+    )
+
+
+def _script_path_parts() -> set[str]:
+    script_path = Path(sys.argv[0])
+    parts = set(script_path.parts)
+    try:
+        parts.update(script_path.resolve().parts)
+    except OSError:
+        pass  # Keep raw argv[0] parts if path resolution fails.
+    return parts
+
+
 def _detect_platform(input_data: dict) -> str | None:
     if isinstance(input_data.get("cursor_version"), str):
         return "cursor"
+    if _is_antigravity_payload(input_data):
+        return "antigravity"
     # CLAUDE_PROJECT_DIR is a compatibility alias that several hosts set
     # alongside their own variable — CodeBuddy, ZCode and Trae all do. It must
     # therefore be checked LAST, or every one of them is detected as claude and
@@ -242,7 +269,9 @@ def _detect_platform(input_data: dict) -> str | None:
     for env_name, platform in env_map.items():
         if os.environ.get(env_name):
             return platform
-    script_parts = set(Path(sys.argv[0]).parts)
+    script_parts = _script_path_parts()
+    if ".agents" in script_parts and "trellis" in script_parts:
+        return "antigravity"
     if ".claude" in script_parts:
         return "claude"
     if ".cursor" in script_parts:
@@ -264,6 +293,17 @@ def _detect_platform(input_data: dict) -> str | None:
     if ".zcode" in script_parts:
         return "zcode"
     return None
+
+
+def find_trellis_root(start: Path) -> Path | None:
+    """Walk up from start to find directory containing .trellis/."""
+    cur = start.resolve()
+    while True:
+        if (cur / ".trellis").is_dir():
+            return cur
+        if cur == cur.parent:
+            return None
+        cur = cur.parent
 
 
 def _resolve_context_key(trellis_dir: Path, input_data: dict) -> str | None:
@@ -878,7 +918,23 @@ def main():
     except (json.JSONDecodeError, ValueError):
         hook_input = {}
 
-    # Try platform-specific env vars, hook cwd, fallback to cwd
+    platform = _detect_platform(hook_input)
+    if platform == "antigravity":
+        root_cid = hook_input.get("rootConversationId")
+        cid = hook_input.get("conversationId")
+        if (
+            isinstance(root_cid, str)
+            and root_cid
+            and isinstance(cid, str)
+            and cid
+            and root_cid != cid
+        ):
+            print("{}", flush=True)
+            return
+
+    # Locate the repository root by walking up from candidate directories.
+    # For Antigravity, ignore inherited *_PROJECT_DIR vars so an outer host
+    # shell (e.g. Claude Code) cannot hijack the workspace root.
     project_dir_env_vars = [
         "CLAUDE_PROJECT_DIR",
         "QODER_PROJECT_DIR",
@@ -891,14 +947,30 @@ def main():
         "TRAE_PROJECT_DIR",
         "ZCODE_PROJECT_DIR",
     ]
+    candidates: list[Path] = []
+    if platform != "antigravity":
+        for var in project_dir_env_vars:
+            val = os.environ.get(var)
+            if val:
+                candidates.append(Path(_normalize_windows_shell_path(val)))
+    payload_cwd = hook_input.get("cwd")
+    if isinstance(payload_cwd, str) and payload_cwd.strip():
+        candidates.append(Path(_normalize_windows_shell_path(payload_cwd)))
+    try:
+        candidates.append(Path(os.getcwd()))
+    except OSError:
+        pass  # Fall through cleanly when process cwd is unavailable.
+
     project_dir = None
-    for var in project_dir_env_vars:
-        val = os.environ.get(var)
-        if val:
-            project_dir = Path(_normalize_windows_shell_path(val)).resolve()
+    for candidate in candidates:
+        found = find_trellis_root(candidate)
+        if found is not None:
+            project_dir = found
             break
     if project_dir is None:
-        project_dir = Path(_normalize_windows_shell_path(hook_input.get("cwd", "."))).resolve()
+        if platform == "antigravity":
+            print("{}", flush=True)
+        return
 
     trellis_dir = project_dir / ".trellis"
     context_key = _resolve_context_key(trellis_dir, hook_input)
@@ -970,11 +1042,26 @@ Context loaded. Follow <task-status>. Load workflow/spec/task details only when 
     # Kiro (CLI trellis agent agentSpawn) adds a hook's stdout directly to the
     # conversation context — no JSON envelope. Emit the bare overview text.
     # Conditionally isolated: all other platforms keep the JSON path below.
-    if _detect_platform(hook_input) == "kiro":
+    if platform == "kiro":
         print(context_text, flush=True)
         return
 
-    platform = _detect_platform(hook_input)
+    # Antigravity parses hook stdout strictly with protojson: emit only
+    # injectSteps.systemMessage.systemMessage (no unknown keys).
+    if platform == "antigravity":
+        print(
+            json.dumps(
+                {
+                    "injectSteps": [
+                        {"systemMessage": {"systemMessage": context_text}}
+                    ]
+                },
+                ensure_ascii=False,
+            ),
+            flush=True,
+        )
+        return
+
     result: dict[str, object] = {
         # Claude Code / Qoder / CodeBuddy / Droid / Gemini / Copilot / Trae /
         # ZCode format.

@@ -12,7 +12,7 @@ Supported platforms:
 - kilo: Kilo CLI
 - kiro: Kiro Code (skills-based)
 - gemini: Gemini CLI
-- antigravity: Antigravity (workflow-based)
+- antigravity: Antigravity (plugin-based, hooks + agents + skills)
 - devin: Devin (formerly Windsurf; workflow-based)
 - qoder: Qoder
 - codebuddy: CodeBuddy
@@ -124,7 +124,7 @@ class CLIAdapter:
         elif self.platform == "gemini":
             return ".gemini"
         elif self.platform == "antigravity":
-            return ".agent"
+            return ".agents/plugins/trellis"
         elif self.platform == "devin":
             return ".devin"
         elif self.platform == "qoder":
@@ -196,7 +196,7 @@ class CLIAdapter:
 
         Note:
             Cursor uses prefix naming: .cursor/commands/trellis-<name>.md
-            Antigravity uses workflow directory: .agent/workflows/<name>.md
+            Antigravity uses plugin skills: .agents/plugins/trellis/skills/trellis-<name>/SKILL.md
             Devin uses workflow directory: .devin/workflows/trellis-<name>.md
             Copilot uses prompt files: .github/prompts/<name>.prompt.md
             Pi uses prompt templates: .pi/prompts/trellis-<name>.md
@@ -224,8 +224,8 @@ class CLIAdapter:
                 return commands_dir / f"trellis-{filename}.md"
             return commands_dir / Path(*parts)
 
-        # Kimi and DSH: commands are skills under the platform-private skill root.
-        if self.platform in ("kimi", "dsh"):
+        # Kimi, DSH, and Antigravity: commands are skills under the platform-private skill root.
+        if self.platform in ("kimi", "dsh", "antigravity"):
             skills_dir = self.get_config_dir(project_root) / "skills"
             if not parts:
                 return skills_dir
@@ -245,7 +245,7 @@ class CLIAdapter:
                 return workflow_dir / f"trellis-{filename}"
             return workflow_dir / Path(*parts)
 
-        if self.platform in ("antigravity", "kilo"):
+        if self.platform == "kilo":
             workflow_dir = self.get_config_dir(project_root) / "workflows"
             if not parts:
                 return workflow_dir
@@ -292,7 +292,7 @@ class CLIAdapter:
             Codex: .agents/skills/trellis-<name>/SKILL.md
             Kiro: .kiro/skills/trellis-<name>/SKILL.md
             Gemini: .gemini/commands/trellis/<name>.toml
-            Antigravity: .agent/workflows/<name>.md
+            Antigravity: .agents/plugins/trellis/skills/trellis-<name>/SKILL.md
             Devin: .devin/workflows/trellis-<name>.md
             Pi: .pi/prompts/trellis-<name>.md
             Others: .{platform}/commands/trellis/<name>.md
@@ -308,7 +308,7 @@ class CLIAdapter:
         elif self.platform == "gemini":
             return f".gemini/commands/trellis/{name}.toml"
         elif self.platform == "antigravity":
-            return f".agent/workflows/{name}.md"
+            return f".agents/plugins/trellis/skills/trellis-{name}/SKILL.md"
         elif self.platform == "devin":
             return f".devin/workflows/trellis-{name}.md"
         elif self.platform == "kilo":
@@ -349,7 +349,7 @@ class CLIAdapter:
         elif self.platform == "gemini":
             return {}  # Gemini CLI doesn't have a non-interactive env var
         elif self.platform == "antigravity":
-            return {}
+            return {"ANTIGRAVITY_NON_INTERACTIVE": "1"}
         elif self.platform == "devin":
             return {}
         elif self.platform == "qoder":
@@ -434,9 +434,13 @@ class CLIAdapter:
             cmd = ["gemini"]
             cmd.append(prompt)
         elif self.platform == "antigravity":
-            raise ValueError(
-                "Antigravity workflows are UI slash commands; CLI agent run is not supported."
-            )
+            cmd = ["agy", "-p", prompt]
+            if agent:
+                cmd.extend(["--agent", mapped_agent])
+            if skip_permissions:
+                cmd.append("--dangerously-skip-permissions")
+            if json_output:
+                cmd.extend(["--output-format", "stream-json"])
         elif self.platform == "devin":
             raise ValueError(
                 "Devin workflows are UI slash commands; CLI agent run is not supported."
@@ -519,9 +523,7 @@ class CLIAdapter:
         elif self.platform == "gemini":
             return ["gemini", "--resume", session_id]
         elif self.platform == "antigravity":
-            raise ValueError(
-                "Antigravity workflows are UI slash commands; CLI resume is not supported."
-            )
+            return ["agy", "--resume", session_id]
         elif self.platform == "devin":
             raise ValueError(
                 "Devin workflows are UI slash commands; CLI resume is not supported."
@@ -659,6 +661,7 @@ class CLIAdapter:
             "grok",
             "kimi",
             "dsh",
+            "antigravity",
         )
 
     @property
@@ -766,7 +769,8 @@ _ALL_PLATFORM_CONFIG_DIRS = (
     ".kilocode",
     ".kiro",
     ".gemini",
-    ".agent",
+    ".agents/plugins/trellis",
+    ".agent",  # deprecated: legacy pre-plugin Antigravity config dir
     ".devin",
     ".windsurf",  # deprecated: pre-rename Devin config dir (still a platform signal)
     ".qoder",
@@ -889,11 +893,13 @@ def detect_platform(project_root: Path) -> Platform:
     ):
         return "kiro"
 
-    # Check for Antigravity workflow directory only when no other platform config exists
+    # Check for Antigravity plugin directory (or legacy .agent/workflows)
+    # only when no other platform config exists.
     if (
-        project_root / ".agent" / "workflows"
-    ).is_dir() and not _has_other_platform_dir(
-        project_root, {".agent", ".gemini"}
+        (project_root / ".agents" / "plugins" / "trellis").is_dir()
+        or (project_root / ".agent" / "workflows").is_dir()
+    ) and not _has_other_platform_dir(
+        project_root, {".agents/plugins/trellis", ".agent", ".agents", ".gemini"}
     ):
         return "antigravity"
 

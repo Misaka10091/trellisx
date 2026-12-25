@@ -86,7 +86,10 @@ program
   .option("--kilo", "Include Kilo CLI commands")
   .option("--kiro", "Include Kiro Code skills")
   .option("--gemini", "Include Gemini CLI commands")
-  .option("--antigravity", "Include Antigravity workflows")
+  .option(
+    "--antigravity",
+    "Include Antigravity plugin, hooks, agents, and skills",
+  )
   .option("--devin", "Include Devin workflows")
   .option("--windsurf", "Deprecated alias for --devin (Windsurf was renamed)")
   .option("--qoder", "Include Qoder commands")

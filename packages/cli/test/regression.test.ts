@@ -9117,7 +9117,11 @@ describe("regression: platform additions (beta.9, beta.13, beta.16)", () => {
 
   it("[antigravity] Antigravity platform is registered", () => {
     expect(AI_TOOLS).toHaveProperty("antigravity");
-    expect(AI_TOOLS.antigravity.configDir).toBe(".agent/workflows");
+    expect(AI_TOOLS.antigravity.configDir).toBe(".agents/plugins/trellis");
+    expect(AI_TOOLS.antigravity.supportsAgentSkills).toBe(true);
+    expect(AI_TOOLS.antigravity.hasPythonHooks).toBe(true);
+    expect(AI_TOOLS.antigravity.templateContext.agentCapable).toBe(true);
+    expect(AI_TOOLS.antigravity.templateContext.hasHooks).toBe(true);
   });
 
   it("[devin] Devin platform is registered (formerly Windsurf)", () => {
@@ -9247,6 +9251,7 @@ describe("regression: cli_adapter platform support (beta.9, beta.13, beta.16)", 
 
   it("[antigravity] cli_adapter.py supports antigravity platform", () => {
     expect(commonCliAdapter).toContain('"antigravity"');
+    expect(commonCliAdapter).toContain(".agents/plugins/trellis");
     expect(commonCliAdapter).toContain(".agent");
   });
 

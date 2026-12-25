@@ -4,7 +4,7 @@
 No researched platform exports a session id into its shell tool's child
 process, but every hook-capable one puts that id on hook stdin. So the hook
 that fires just before a shell command writes a short-lived runtime ticket
-whenever the pending command calls `task.py start/current/finish`, and the
+whenever the pending command calls `task.py start/create/current/finish`, and the
 task script consumes it when it has no native session environment.
 
 Registered on whichever pre-shell event the host provides — Cursor's
@@ -35,7 +35,7 @@ if callable(_stdin_reconfigure):
 DIR_WORKFLOW = ".trellis"
 DIR_RUNTIME = ".runtime"
 DIR_SHELL_TICKETS = "shell-tickets"
-SESSION_SUBCOMMANDS = {"start", "current", "finish"}
+SESSION_SUBCOMMANDS = {"start", "create", "current", "finish"}
 TICKET_TTL_SECONDS = 30
 CONTEXT_IDENTITY_KEYS = (
     "session_id",
@@ -135,6 +135,14 @@ def _pending_shell_command(hook_input: dict[str, Any]) -> tuple[str, dict[str, A
         if command:
             return command, None
 
+    tool_call = hook_input.get("toolCall")
+    if isinstance(tool_call, dict) and tool_call.get("name") == "run_command":
+        args = tool_call.get("args")
+        if isinstance(args, dict):
+            command = _string_value(args.get("CommandLine") or args.get("command"))
+            if command:
+                return command, None
+
     return "", None
 
 
@@ -147,10 +155,24 @@ def _host_platform_name() -> str | None:
     matters because the context key must agree with the one the platform's
     other hooks compute — a ticket keyed differently would write a session
     file no later hook ever reads.
+
+    Antigravity plugins install under `.agents/plugins/trellis/hooks/`, and
+    hooks.json invokes `./hooks/...` with cwd set to the plugin root, so
+    check both raw and resolved path segments.
     """
-    for part in reversed(Path(sys.argv[0]).parts):
-        if part.startswith(".") and part not in (".", "..") and len(part) > 1:
-            return part[1:]
+    script_path = Path(sys.argv[0])
+    try:
+        resolved_parts = script_path.resolve().parts
+    except OSError:
+        resolved_parts = ()
+    for candidate_parts in (script_path.parts, resolved_parts):
+        if not candidate_parts:
+            continue
+        if ".agents" in candidate_parts and "trellis" in candidate_parts:
+            return "antigravity"
+        for part in reversed(candidate_parts):
+            if part.startswith(".") and part not in (".", "..") and len(part) > 1:
+                return part[1:]
     return None
 
 
@@ -226,7 +248,9 @@ def _write_ticket(
         # and subcommand — never on this field.
         "platform": platform_name,
         "context_key": context_key,
-        "conversation_id": _string_value(hook_input.get("conversation_id")),
+        "conversation_id": _string_value(
+            hook_input.get("conversation_id") or hook_input.get("conversationId")
+        ),
         "session_id": _string_value(hook_input.get("session_id")),
         "generation_id": _string_value(hook_input.get("generation_id")),
         # The resolved project root, not the payload's cwd. The consumer

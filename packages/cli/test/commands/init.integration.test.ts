@@ -338,13 +338,24 @@ describe("init() integration", () => {
     expect(fs.existsSync(path.join(tmpDir, ".cursor"))).toBe(false);
   });
 
-  it("#3d antigravity platform creates .agent/workflows", async () => {
+  it("#3d antigravity platform creates .agents/plugins/trellis and .agents/skills", async () => {
     await init({ yes: true, antigravity: true });
 
-    expect(fs.existsSync(path.join(tmpDir, ".agent", "workflows"))).toBe(true);
+    const pluginRoot = path.join(tmpDir, ".agents", "plugins", "trellis");
+    expect(fs.existsSync(path.join(pluginRoot, "plugin.json"))).toBe(true);
+    expect(fs.existsSync(path.join(pluginRoot, "hooks.json"))).toBe(true);
+    expect(fs.existsSync(path.join(pluginRoot, "agents", "trellis-implement.md"))).toBe(true);
+    expect(fs.existsSync(path.join(pluginRoot, "hooks", "session-start.py"))).toBe(true);
     expect(
-      fs.existsSync(path.join(tmpDir, ".agent", "workflows", "start.md")),
+      fs.existsSync(path.join(pluginRoot, "skills", "trellis-finish-work", "SKILL.md")),
     ).toBe(true);
+    expect(
+      fs.existsSync(path.join(pluginRoot, "skills", "trellis-start", "SKILL.md")),
+    ).toBe(false);
+    expect(
+      fs.existsSync(path.join(tmpDir, ".agents", "skills", "trellis-check", "SKILL.md")),
+    ).toBe(true);
+    expect(fs.existsSync(path.join(tmpDir, ".agent", "workflows"))).toBe(false);
     expect(fs.existsSync(path.join(tmpDir, ".claude"))).toBe(false);
     expect(fs.existsSync(path.join(tmpDir, ".cursor"))).toBe(false);
     expect(fs.existsSync(path.join(tmpDir, ".gemini"))).toBe(false);

@@ -57,19 +57,19 @@ Inspect the active task reference and its task.json. Restore a valid record or c
 
 ### Active Task Routing
 
-[Claude Code, Cursor, OpenCode, codex-sub-agent, Kiro, Gemini, Qoder, CodeBuddy, Copilot, Droid, Pi, Oh My Pi, ZCode, Snow, Reasonix, Trae, Grok, Kimi Code, DeepSeek Harness]
+[Claude Code, Cursor, OpenCode, codex-sub-agent, Kiro, Gemini, Qoder, CodeBuddy, Copilot, Droid, Pi, Oh My Pi, ZCode, Snow, Reasonix, Trae, Grok, Kimi Code, DeepSeek Harness, Antigravity]
 
 - Main session planning follows Phase 1. Use Kettu sessions or the active Kettu workflow node for implementation and independent review.
 - An assigned implementer or reviewer works directly and reports findings to the parent session.
 
-[/Claude Code, Cursor, OpenCode, codex-sub-agent, Kiro, Gemini, Qoder, CodeBuddy, Copilot, Droid, Pi, Oh My Pi, ZCode, Snow, Reasonix, Trae, Grok, Kimi Code, DeepSeek Harness]
+[/Claude Code, Cursor, OpenCode, codex-sub-agent, Kiro, Gemini, Qoder, CodeBuddy, Copilot, Droid, Pi, Oh My Pi, ZCode, Snow, Reasonix, Trae, Grok, Kimi Code, DeepSeek Harness, Antigravity]
 
-[codex-inline, Kilo, Antigravity, Devin]
+[codex-inline, Kilo, Devin]
 
 - Pull task details and governing specs from the checkout with the Trellis CLI before making changes or reviewing them.
 - Implement or review the assigned scope directly. Send the results to the Kettu parent session or active workflow node.
 
-[/codex-inline, Kilo, Antigravity, Devin]
+[/codex-inline, Kilo, Devin]
 
 ## Phase 1: Plan
 

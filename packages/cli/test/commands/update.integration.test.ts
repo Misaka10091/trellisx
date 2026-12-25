@@ -890,7 +890,7 @@ describe("update() integration", () => {
       "[Gemini, Qoder, Copilot, Reasonix, Trae, Grok, Kimi Code, DeepSeek Harness]",
     );
     expect(readProjectFile(PATHS.WORKFLOW_GUIDE_FILE)).toContain(
-      "[codex-inline, Kilo, Antigravity, Devin",
+      "[codex-inline, Kilo, Devin",
     );
     expect(readProjectFile(PATHS.WORKFLOW_GUIDE_FILE)).not.toContain("[Codex]");
 
@@ -1589,9 +1589,9 @@ describe("update() integration", () => {
       "[Gemini, Qoder, Copilot, Reasonix, Trae, Grok, Kimi Code, DeepSeek Harness]",
     );
     expect(updated).toContain(
-      "[/Claude Code, Cursor, OpenCode, codex-sub-agent, CodeBuddy, Droid, Pi, ZCode, Snow, Oh My Pi]",
+      "[/Claude Code, Cursor, OpenCode, codex-sub-agent, CodeBuddy, Droid, Pi, ZCode, Snow, Oh My Pi, Antigravity]",
     );
-    expect(updated).toContain("[codex-inline, Kilo, Antigravity, Devin");
+    expect(updated).toContain("[codex-inline, Kilo, Devin");
     expect(updated).not.toContain("[Codex]");
     expect(updated).not.toContain("[Kilo, Antigravity, Windsurf]");
     expect(updated).not.toContain("legacy body");
@@ -1723,5 +1723,63 @@ describe("update() integration", () => {
         );
       }
     });
+  });
+
+  it("keeps recognizing legacy Antigravity hashes across update and installs native plugin", async () => {
+    const wfDir = path.join(tmpDir, ".agent", "workflows");
+    const trellisSkillDir = path.join(
+      tmpDir,
+      ".agent",
+      "skills",
+      "trellis-meta",
+    );
+    fs.mkdirSync(wfDir, { recursive: true });
+    fs.mkdirSync(trellisSkillDir, { recursive: true });
+    fs.mkdirSync(path.join(tmpDir, DIR_NAMES.WORKFLOW), { recursive: true });
+
+    const userWfPath = path.join(wfDir, "my-custom.md");
+    fs.writeFileSync(path.join(wfDir, "start.md"), "# legacy start\n");
+    fs.writeFileSync(path.join(wfDir, "continue.md"), "# legacy continue\n");
+    fs.writeFileSync(
+      path.join(trellisSkillDir, "SKILL.md"),
+      "# legacy meta\n",
+    );
+    fs.writeFileSync(userWfPath, "# keep me\n");
+    fs.writeFileSync(versionFilePath(), VERSION, "utf-8");
+
+    const hashFile = path.join(
+      tmpDir,
+      DIR_NAMES.WORKFLOW,
+      ".template-hashes.json",
+    );
+    writeHashesV2(hashFile, {
+      ".agent/workflows/start.md": computeHash("# legacy start\n"),
+      ".agent/workflows/continue.md": computeHash("# legacy continue\n"),
+      ".agent/skills/trellis-meta/SKILL.md": computeHash("# legacy meta\n"),
+    });
+
+    await update({ skipAll: true });
+
+    expect(
+      fs.existsSync(
+        path.join(tmpDir, ".agents", "plugins", "trellis", "plugin.json"),
+      ),
+    ).toBe(true);
+    expect(
+      fs.existsSync(
+        path.join(tmpDir, ".agents", "plugins", "trellis", "hooks.json"),
+      ),
+    ).toBe(true);
+    expect(
+      fs.existsSync(
+        path.join(tmpDir, ".agents", "skills", "trellis-check", "SKILL.md"),
+      ),
+    ).toBe(true);
+
+    const hashesAfter = readHashesV2(hashFile);
+    expect(hashesAfter).toHaveProperty(".agent/workflows/start.md");
+    expect(hashesAfter).toHaveProperty(".agent/workflows/continue.md");
+    expect(hashesAfter).toHaveProperty(".agent/skills/trellis-meta/SKILL.md");
+    expect(fs.readFileSync(userWfPath, "utf-8")).toBe("# keep me\n");
   });
 });

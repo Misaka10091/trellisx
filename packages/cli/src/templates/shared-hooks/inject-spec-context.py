@@ -124,6 +124,18 @@ DIR_SPEC = "spec"
 # config `spec_injection.tools` (e.g. to drop "Read").
 DEFAULT_EDIT_TOOLS = ("Read", "Edit", "Write", "MultiEdit")
 
+# Antigravity exposes different file tool names across CLI/IDE surfaces; map
+# them onto the logical names used by spec_injection.tools.
+_ANTIGRAVITY_TOOL_MAP = {
+    "read_file": "Read",
+    "view_file": "Read",
+    "edit_file": "Edit",
+    "replace_file_content": "Edit",
+    "multi_replace_file_content": "Edit",
+    "write_file": "Write",
+    "write_to_file": "Write",
+}
+
 # Budget defaults sized against Claude Code's documented 10,000-CHARACTER
 # additionalContext ceiling — stay under with margin. The <spec-context>
 # wrapper (~152 chars with typical rel paths) counts against the total, so a
@@ -153,6 +165,28 @@ GC_SHARD_NAME_RE = re.compile(r"^[A-Za-z0-9_+-]+(\.[0-9]+)?\.jsonl$")
 PATCH_PATH_RE = re.compile(
     r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$"
 )
+
+def _is_antigravity_payload(input_data: dict) -> bool:
+    """Detect Antigravity from distinctive camelCase hook payload fields."""
+    return (
+        isinstance(input_data.get("toolCall"), dict)
+        or isinstance(input_data.get("rootConversationId"), str)
+        or isinstance(input_data.get("artifactDirectoryPath"), str)
+        or input_data.get("hookEventName") == "PreInvocation"
+    )
+
+
+def _is_antigravity(input_data: dict) -> bool:
+    if _is_antigravity_payload(input_data):
+        return True
+    script_path = Path(sys.argv[0])
+    parts = set(script_path.parts)
+    try:
+        parts.update(script_path.resolve().parts)
+    except OSError:
+        pass  # Keep raw argv[0] parts if path resolution fails.
+    return ".agents" in parts and "trellis" in parts
+
 
 def _warn(message: str) -> None:
     print(f"[inject-spec-context] WARN: {message}", file=sys.stderr)
@@ -647,7 +681,8 @@ def main() -> int:
     except Exception:
         return 0
 
-    if input_data.get("hook_event_name") == "SessionStart":
+    event_name = input_data.get("hook_event_name") or input_data.get("hookEventName")
+    if event_name == "SessionStart":
         if input_data.get("source") not in ("clear", "compact"):
             return 0
         base_identity, stateless = resolve_base_identity(root, input_data)
@@ -674,22 +709,33 @@ def main() -> int:
                 pass
         return 0
 
-    event_name = input_data.get("hook_event_name")
-    tool_name = input_data.get("tool_name", "") or input_data.get("toolName", "")
+    is_antigravity = _is_antigravity(input_data)
+    tool_call = input_data.get("toolCall")
+    if isinstance(tool_call, dict):
+        raw_tool_name = tool_call.get("name", "")
+        tool_name = (
+            _ANTIGRAVITY_TOOL_MAP.get(raw_tool_name, raw_tool_name)
+            if isinstance(raw_tool_name, str)
+            else ""
+        )
+        tool_input = tool_call.get("args")
+    else:
+        tool_name = input_data.get("tool_name", "") or input_data.get("toolName", "")
+        # snake_case is Claude Code's shape; camelCase keeps parity with the
+        # sibling hooks that already accept both (other platforms emit toolInput).
+        tool_input = input_data.get("tool_input")
+        if not isinstance(tool_input, dict):
+            tool_input = input_data.get("toolInput")
+
     if not isinstance(tool_name, str) or not tool_name:
         return 0
     is_pre_tool_use = event_name == "PreToolUse"
-    is_patch_tool = event_name == "PreToolUse" and tool_name == "apply_patch"
+    is_patch_tool = is_pre_tool_use and tool_name == "apply_patch"
     logical_tool = "Edit" if is_patch_tool else tool_name
     # An empty `tools` list is the documented "disable every trigger" switch.
     if not tools or logical_tool not in tools:
         return 0
 
-    # snake_case is Claude Code's shape; camelCase keeps parity with the
-    # sibling hooks that already accept both (other platforms emit toolInput).
-    tool_input = input_data.get("tool_input")
-    if not isinstance(tool_input, dict):
-        tool_input = input_data.get("toolInput")
     if not isinstance(tool_input, dict):
         return 0
     try:
@@ -709,10 +755,15 @@ def main() -> int:
             return 0
         raw_paths = _patch_paths(command)
     else:
-        file_path = tool_input.get("file_path")
-        if not isinstance(file_path, str) or not file_path.strip():
+        file_path = ""
+        for path_key in ("Path", "AbsolutePath", "TargetFile", "file_path"):
+            candidate = tool_input.get(path_key)
+            if isinstance(candidate, str) and candidate.strip():
+                file_path = candidate.strip()
+                break
+        if not file_path:
             return 0
-        raw_paths = [file_path.strip()]
+        raw_paths = [file_path]
 
     file_paths: list[str] = []
     for raw_path in raw_paths:
@@ -813,15 +864,34 @@ def main() -> int:
     if not payload:
         return 0
 
+    should_deny_full = (
+        is_pre_tool_use
+        and records_persisted
+        and any(record.get("mode") == "full" for record in records)
+    )
+    if is_antigravity:
+        # Strict protojson PreToolUse response: deny once with injected specs
+        # when a FULL block was persisted; otherwise allow silently.
+        if should_deny_full:
+            print(
+                json.dumps(
+                    {
+                        "decision": "deny",
+                        "reason": (
+                            "Trellis injected governing specs. Review them, "
+                            "then retry this tool call.\n\n" + payload
+                        ),
+                    },
+                    ensure_ascii=False,
+                )
+            )
+        return 0
+
     hook_specific_output = {
         "hookEventName": "PreToolUse" if is_pre_tool_use else "PostToolUse",
         "additionalContext": payload,
     }
-    if (
-        is_pre_tool_use
-        and records_persisted
-        and any(record.get("mode") == "full" for record in records)
-    ):
+    if should_deny_full:
         hook_specific_output.update(
             {
                 "permissionDecision": "deny",

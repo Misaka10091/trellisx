@@ -43,7 +43,8 @@ export type SharedHookPlatform =
   | "droid"
   | "kiro"
   | "trae"
-  | "zcode";
+  | "zcode"
+  | "antigravity";
 
 /**
  * Which shared hooks each platform actually invokes. Single source of truth
@@ -159,6 +160,13 @@ export const SHARED_HOOKS_BY_PLATFORM: Record<
     "inject-shell-session-context.py",
     "inject-workflow-state.py",
     "inject-subagent-context.py",
+  ],
+  antigravity: [
+    "session-start.py",
+    "inject-shell-session-context.py",
+    "inject-workflow-state.py",
+    "inject-subagent-context.py",
+    "inject-spec-context.py",
   ],
 };
 

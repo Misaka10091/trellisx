@@ -160,6 +160,44 @@ describe("pruneOrphanManifestKeys", () => {
       }, 10);
     });
   });
+
+  it("preserves only known legacy Antigravity template keys and prunes poisoned user entries", () => {
+    const hashes = {
+      ".agent/workflows/start.md": "h1",
+      ".agent/workflows/continue.md": "h2",
+      ".agent/skills/trellis-check/SKILL.md": "h3",
+      ".agent/skills/trellis-meta/SKILL.md": "h4",
+      ".agent/skills/trellis-meta/references/local-architecture/overview.md":
+        "h5",
+      ".agent/workflows/my-custom.md": "poisoned-wf",
+      ".agent/skills/trellis-mine/SKILL.md": "poisoned-trellis-prefix",
+      ".agent/skills/user-custom/SKILL.md": "poisoned",
+    };
+    saveHashes(tmpDir, hashes);
+
+    const { pruned, hashes: kept } = pruneOrphanManifestKeys(
+      tmpDir,
+      ["antigravity"],
+      hashes,
+    );
+
+    expect(pruned.sort()).toEqual(
+      [
+        ".agent/skills/trellis-mine/SKILL.md",
+        ".agent/skills/user-custom/SKILL.md",
+        ".agent/workflows/my-custom.md",
+      ].sort(),
+    );
+    expect(kept).toHaveProperty(".agent/workflows/start.md");
+    expect(kept).toHaveProperty(".agent/workflows/continue.md");
+    expect(kept).toHaveProperty(".agent/skills/trellis-check/SKILL.md");
+    expect(kept).toHaveProperty(".agent/skills/trellis-meta/SKILL.md");
+    expect(kept).toHaveProperty(
+      ".agent/skills/trellis-meta/references/local-architecture/overview.md",
+    );
+    expect(kept).not.toHaveProperty(".agent/workflows/my-custom.md");
+    expect(kept).not.toHaveProperty(".agent/skills/trellis-mine/SKILL.md");
+  });
 });
 
 describe("isCwdHomedir / homedir guard helpers", () => {

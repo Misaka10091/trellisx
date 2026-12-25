@@ -26,3 +26,21 @@ delete process.env.CURSOR_PROJECT_DIR;
 delete process.env.GEMINI_PROJECT_DIR;
 delete process.env.KIRO_PROJECT_DIR;
 delete process.env.COPILOT_PROJECT_DIR;
+
+// Strip Antigravity and other competing native host session vars so tests
+// run inside any AI CLI terminal never inherit the caller's conversation identity.
+delete process.env.ANTIGRAVITY_CONVERSATION_ID;
+delete process.env.ANTIGRAVITY_ROOT_CONVERSATION_ID;
+delete process.env.CODEX_THREAD_ID;
+delete process.env.CLAUDE_CODE_SESSION_ID;
+delete process.env.DSH_SESSION_ID;
+delete process.env.DSH_SHELL;
+delete process.env.DSH_TRELLIS_CONTEXT_ID;
+delete process.env.SNOW_SESSION_ID;
+delete process.env.CURSOR_CONVERSATION_ID;
+delete process.env.CURSOR_CONVERSATIONID;
+delete process.env.KIRO_SESSION_ID;
+delete process.env.COPILOT_SESSION_ID;
+delete process.env.COPILOT_SESSIONID;
+delete process.env.GEMINI_SESSION_ID;
+delete process.env.QODER_SESSION_ID;

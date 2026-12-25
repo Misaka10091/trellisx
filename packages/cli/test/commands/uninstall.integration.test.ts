@@ -373,4 +373,101 @@ describe("uninstall() integration", () => {
       }
     }
   });
+
+  it("#legacy-antigravity removes tracked legacy files while preserving user files (including poisoned manifest entries)", async () => {
+    const { saveHashes, computeHash } = await import(
+      "../../src/utils/template-hash.js"
+    );
+    const wfDir = path.join(tmpDir, ".agent", "workflows");
+    const trellisSkillDir = path.join(
+      tmpDir,
+      ".agent",
+      "skills",
+      "trellis-meta",
+    );
+    const userTrellisSkillDir = path.join(
+      tmpDir,
+      ".agent",
+      "skills",
+      "trellis-mine",
+    );
+    const userSkillDir = path.join(tmpDir, ".agent", "skills", "my-custom");
+    fs.mkdirSync(wfDir, { recursive: true });
+    fs.mkdirSync(trellisSkillDir, { recursive: true });
+    fs.mkdirSync(userTrellisSkillDir, { recursive: true });
+    fs.mkdirSync(userSkillDir, { recursive: true });
+    fs.mkdirSync(path.join(tmpDir, DIR_NAMES.WORKFLOW), { recursive: true });
+
+    const startPath = path.join(wfDir, "start.md");
+    const continuePath = path.join(wfDir, "continue.md");
+    const metaPath = path.join(trellisSkillDir, "SKILL.md");
+    const userWfPath = path.join(wfDir, "my-custom.md");
+    const userTrellisSkillPath = path.join(userTrellisSkillDir, "SKILL.md");
+    const userSkillPath = path.join(userSkillDir, "SKILL.md");
+
+    fs.writeFileSync(startPath, "# legacy start\n");
+    fs.writeFileSync(continuePath, "# legacy continue\n");
+    fs.writeFileSync(metaPath, "# legacy meta\n");
+    fs.writeFileSync(userWfPath, "# user workflow\n");
+    fs.writeFileSync(userTrellisSkillPath, "# user trellis-prefixed skill\n");
+    fs.writeFileSync(userSkillPath, "# user skill\n");
+
+    saveHashes(tmpDir, {
+      ".agent/workflows/start.md": computeHash("# legacy start\n"),
+      ".agent/workflows/continue.md": computeHash("# legacy continue\n"),
+      ".agent/skills/trellis-meta/SKILL.md": computeHash("# legacy meta\n"),
+      // Poisoned entries from an older manifest must be pruned, never deleted.
+      ".agent/workflows/my-custom.md": computeHash("# user workflow\n"),
+      ".agent/skills/trellis-mine/SKILL.md": computeHash(
+        "# user trellis-prefixed skill\n",
+      ),
+    });
+
+    await uninstall({ yes: true });
+
+    expect(fs.existsSync(startPath)).toBe(false);
+    expect(fs.existsSync(continuePath)).toBe(false);
+    expect(fs.existsSync(metaPath)).toBe(false);
+    expect(fs.existsSync(userWfPath)).toBe(true);
+    expect(fs.readFileSync(userWfPath, "utf-8")).toBe("# user workflow\n");
+    expect(fs.existsSync(userTrellisSkillPath)).toBe(true);
+    expect(fs.readFileSync(userTrellisSkillPath, "utf-8")).toBe(
+      "# user trellis-prefixed skill\n",
+    );
+    expect(fs.existsSync(userSkillPath)).toBe(true);
+    expect(fs.readFileSync(userSkillPath, "utf-8")).toBe("# user skill\n");
+  });
+
+  it("#antigravity-hooks-scrub removes trellis group and preserves user hook namespaces", async () => {
+    await init({ yes: true, antigravity: true, force: true });
+
+    const hooksJsonPath = path.join(
+      tmpDir,
+      ".agents",
+      "plugins",
+      "trellis",
+      "hooks.json",
+    );
+    const parsed = JSON.parse(
+      fs.readFileSync(hooksJsonPath, "utf-8"),
+    ) as Record<string, unknown>;
+    parsed["my-custom-hook"] = {
+      PostToolUse: [
+        {
+          matcher: "run_command",
+          hooks: [{ type: "command", command: "./scripts/custom.sh" }],
+        },
+      ],
+    };
+    fs.writeFileSync(hooksJsonPath, JSON.stringify(parsed, null, 2) + "\n");
+
+    await uninstall({ yes: true });
+
+    expect(fs.existsSync(hooksJsonPath)).toBe(true);
+    const after = JSON.parse(
+      fs.readFileSync(hooksJsonPath, "utf-8"),
+    ) as Record<string, unknown>;
+    expect(after).not.toHaveProperty("trellis");
+    expect(after).toHaveProperty("my-custom-hook");
+  });
 });

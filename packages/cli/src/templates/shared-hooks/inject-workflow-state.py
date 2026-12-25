@@ -100,9 +100,31 @@ def find_trellis_root(start: Path) -> Optional[Path]:
 # Active task discovery
 # ---------------------------------------------------------------------------
 
+def _is_antigravity_payload(input_data: dict) -> bool:
+    """Detect Antigravity from distinctive camelCase hook payload fields."""
+    return (
+        isinstance(input_data.get("toolCall"), dict)
+        or isinstance(input_data.get("rootConversationId"), str)
+        or isinstance(input_data.get("artifactDirectoryPath"), str)
+        or input_data.get("hookEventName") == "PreInvocation"
+    )
+
+
+def _script_path_parts() -> set[str]:
+    script_path = Path(sys.argv[0])
+    parts = set(script_path.parts)
+    try:
+        parts.update(script_path.resolve().parts)
+    except OSError:
+        pass  # Keep raw argv[0] parts if path resolution fails.
+    return parts
+
+
 def _detect_platform(input_data: dict) -> str | None:
     if isinstance(input_data.get("cursor_version"), str):
         return "cursor"
+    if _is_antigravity_payload(input_data):
+        return "antigravity"
     # CLAUDE_PROJECT_DIR is a compatibility alias that several hosts set
     # alongside their own variable — CodeBuddy, ZCode and Trae all do. It must
     # therefore be checked LAST, or every one of them is detected as claude and
@@ -127,7 +149,9 @@ def _detect_platform(input_data: dict) -> str | None:
     for env_name, platform in env_map.items():
         if os.environ.get(env_name):
             return platform
-    script_parts = set(Path(sys.argv[0]).parts)
+    script_parts = _script_path_parts()
+    if ".agents" in script_parts and "trellis" in script_parts:
+        return "antigravity"
     if ".claude" in script_parts:
         return "claude"
     if ".cursor" in script_parts:
@@ -450,6 +474,26 @@ def main() -> int:
         return 0
 
     data = _load_hook_input()
+    platform = _detect_platform(data)
+
+    if platform == "antigravity":
+        root_cid = data.get("rootConversationId")
+        cid = data.get("conversationId")
+        if (
+            isinstance(root_cid, str)
+            and root_cid
+            and isinstance(cid, str)
+            and cid
+            and root_cid != cid
+        ):
+            print("{}")
+            return 0
+        invocation_num = data.get("invocationNum")
+        if invocation_num is not None and (
+            isinstance(invocation_num, bool) or invocation_num != 0
+        ):
+            print("{}")
+            return 0
 
     cwd_str = data.get("cwd") or os.getcwd()
     cwd = Path(cwd_str)
@@ -459,11 +503,17 @@ def main() -> int:
         return 0  # not a Trellis project
 
     config = _read_trellis_config(root)
-    if prompt_has_skip_keyword(data.get("prompt", ""), _resolve_skip_keyword(config)):
+    prompt_text = (
+        data.get("lastUserInput") or data.get("prompt") or ""
+        if platform == "antigravity"
+        else data.get("prompt", "")
+    )
+    if prompt_has_skip_keyword(prompt_text, _resolve_skip_keyword(config)):
+        if platform == "antigravity":
+            print("{}")
         return 0  # user opted out of the per-turn breadcrumb for this turn
 
     templates = load_breadcrumbs(root, data)
-    platform = _detect_platform(data)
     task = get_active_task(root, data)
     if task is None:
         # No active task — still emit a breadcrumb nudging AI toward
@@ -493,6 +543,21 @@ def main() -> int:
     # hookSpecificOutput JSON path below unchanged.
     if platform == "kiro":
         print(breadcrumb)
+        return 0
+
+    # Antigravity parses PreInvocation output strictly with protojson:
+    # unknown top-level keys (like hookSpecificOutput) invalidate the result.
+    if platform == "antigravity":
+        print(
+            json.dumps(
+                {
+                    "injectSteps": [
+                        {"systemMessage": {"systemMessage": breadcrumb}}
+                    ]
+                },
+                ensure_ascii=False,
+            )
+        )
         return 0
 
     # Gemini CLI 0.40.x rejects "UserPromptSubmit" — its per-turn event is
