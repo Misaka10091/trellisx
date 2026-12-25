@@ -90,7 +90,8 @@ If a command only repeats workflow rules, prefer making it reference/read `.trel
 | Pi Agent | `.agents/skills/` |
 | Reasonix | `.reasonix/skills/` (no separate commands dir; slash commands built into the platform) |
 | ZCode | `.zcode/skills/`, `.zcode/commands/` |
-| Kilo / Antigravity / Devin | workflows + skills |
+| Antigravity | `.agents/skills/` (shared workflow + bundled skills), `.agents/plugins/trellis/skills/` (command skills), `.agents/plugins/trellis/agents/` |
+| Kilo / Devin | workflows + skills |
 
 Every directory above is a deploy target for the four bundled skills. Each platform receives a full copy on `trellis init` and refresh on `trellis update`; nothing has to be wired by hand.
 
@@ -103,7 +104,7 @@ If the user wants to document team-private customizations, create a project-loca
 └── SKILL.md
 ```
 
-For multi-platform projects, add equivalent versions in each platform skill directory, or use `.agents/skills/` on platforms that support the shared layer (Codex, Gemini CLI).
+For multi-platform projects, add equivalent versions in each platform skill directory, or use `.agents/skills/` on platforms that support the shared layer (Antigravity, Codex, Gemini CLI, Pi, Kimi).
 
 Pick a name that does **not** collide with the bundled set:
 

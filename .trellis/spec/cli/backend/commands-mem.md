@@ -23,6 +23,7 @@ CLIs already drop on disk:
 
 | Platform    | Session root                                                                                       |
 | ----------- | -------------------------------------------------------------------------------------------------- |
+| Antigravity | `~/.gemini/{antigravity-cli,antigravity,antigravity-ide}/brain/<id>/.system_generated/logs/transcript.jsonl` (fallback `transcript_full.jsonl`; `ANTIGRAVITY_MEM_DIRS` override) |
 | Claude Code | `~/.claude/projects/<sanitized-cwd>/<id>.jsonl`                                                    |
 | Codex       | `~/.codex/sessions/**/rollout-<ts>-<id>.jsonl`                                                     |
 | Devin CLI   | `~/.local/share/devin/cli/sessions.db` (Cognition terminal agent; `$XDG_DATA_HOME` / `%APPDATA%\devin\cli`; `DEVIN_DB_PATH` override). Not `trellis init --devin` (Desktop / Cascade) and not Factory Droid. |
@@ -113,7 +114,7 @@ Cross-cutting (`buildFilter`):
 
 | Flag                                          | Default         | Notes                                                                                                                                                                |
 | --------------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--platform claude\|codex\|devin\|grok\|opencode\|pi\|zcode\|all` | `all` | Validated by the CLI against the `MemSourceFilter` union (hand-written guard, no zod). Unknown value → exit 2. `devin` is Cognition Devin CLI, not `trellis init --devin`. |
+| `--platform antigravity\|claude\|codex\|devin\|grok\|opencode\|pi\|zcode\|all` | `all` | Validated by the CLI against the `MemSourceFilter` union (hand-written guard, no zod). Unknown value → exit 2. `devin` is Cognition Devin CLI, not `trellis init --devin`. |
 | `--since YYYY-MM-DD`                          | none            | Inclusive lower bound. Parsed by `new Date(value)`; invalid → exit 2.                                                                                                |
 | `--until YYYY-MM-DD`                          | none            | Inclusive upper bound; parser appends `T23:59:59.999Z` so a date string covers the whole UTC day.                                                                    |
 | `--cwd <path>`                                | `process.cwd()` | Project scope. Resolved with `path.resolve`. Combined with `--global` → `--global` wins.                                                                             |
@@ -382,7 +383,7 @@ Every list function emits items conforming to the `MemSessionInfo` type
 
 | Field       | Required      | Source                                                                                                                                                  |
 | ----------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `platform`  | yes           | `claude` / `codex` / `devin` / `grok` / `opencode` / `pi` / `zcode`                                                                                    |
+| `platform`  | yes           | `antigravity` / `claude` / `codex` / `devin` / `grok` / `opencode` / `pi` / `zcode`                                                                    |
 | `id`        | yes           | platform session id                                                                                                                                     |
 | `title`     | optional      | Claude index `title`, OpenCode `title`, Devin `sessions.title`, Pi latest `session_info.name`; Codex has no title                                       |
 | `cwd`       | optional      | OpenCode `directory`, Claude index/event `cwd`, Codex first-event `payload.cwd`, Pi session header `cwd`, Devin `working_directory`                     |

@@ -1,6 +1,6 @@
 ---
 name: commands-channel
-description: "Multi-agent collaboration runtime: events.jsonl protocol, per-worker supervisor, provider adapters (claude / codex), project buckets, ephemeral / run lifecycle, ShutdownController state machine"
+description: "Multi-agent collaboration runtime: events.jsonl protocol, per-worker supervisor, provider adapters (claude / codex / antigravity), project buckets, ephemeral / run lifecycle, ShutdownController state machine"
 paths:
   - packages/cli/src/commands/channel/**
 ---
@@ -73,7 +73,7 @@ trellis channel create <name> [opts]
 trellis channel spawn <name> [opts]
   --scope <scope>        : project | global
   --agent <name>         : load .trellis/agents/<name>.md (sets provider / as / system prompt)
-  --provider <p>         : claude | codex (overrides agent)
+  --provider <p>         : claude | codex | antigravity (overrides agent)
   --as <worker-name>     : worker identifier (default = agent name)
   --cwd <path>           : worker cwd (default process.cwd())
   --model <id>           : model override
@@ -324,7 +324,7 @@ formatThreadList(states): string[]
 
 // adapters/index.ts
 interface WorkerAdapter {
-  readonly provider: Provider;                              // "claude" | "codex"
+  readonly provider: Provider;                              // "claude" | "codex" | "antigravity"
   buildArgs(view: SupervisorView): string[];                // CLI args for spawn()
   createCtx(): AdapterCtx;                                  // per-worker state
   handshake?(args: {child, ctx, view}): Promise<void>;      // optional pre-traffic init
@@ -367,7 +367,7 @@ type ChannelEventKind = "create" | "join" | "leave" | "message" | "thread" | "co
 | Kind | Required (beyond base) | Optional | Producer |
 |------|------------------------|----------|----------|
 | `create` | `cwd: string`, `scope: "project"\|"global"`, `type: "chat"\|"forum"` | `task: string`, `project: string`, `labels: string[]`, `description: string`, `context: ContextEntry[]`, `ephemeral: true`, `origin: "cli"`, `meta: object` | CLI |
-| `spawned` | `as: string`, `provider: "claude"\|"codex"`, `pid: number` | `agent: string`, `files: string[]`, `manifests: string[]`, `inboxPolicy: "explicitOnly"\|"broadcastAndExplicit"` | supervisor / core `spawnWorker` |
+| `spawned` | `as: string`, `provider: "claude"\|"codex"\|"antigravity"`, `pid: number` | `agent: string`, `files: string[]`, `manifests: string[]`, `inboxPolicy: "explicitOnly"\|"broadcastAndExplicit"` | supervisor / core `spawnWorker` |
 | `message` | `text: string` | `to: string \| string[]` | any |
 | `thread` | `action: ThreadAction`, `thread: string` | `title`, `text`, `description`, `status`, `labels`, `assignees`, `summary`, `context`, `newThread` | CLI / agents |
 | `context` | `target: "channel"\|"thread"`, `action: "add"\|"delete"`, `context: ContextEntry[]` | `thread` when `target="thread"` | CLI / agents |
@@ -944,7 +944,7 @@ only applies to per-worker supervisor cleanup.
 | `spawn` with no `--provider` and no `--agent` providing it | throw `"Missing --provider (and the agent definition has no \`provider:\` frontmatter)"` |
 | `spawn` with no `--as` and no `--agent` providing fallback name | throw `"Missing --as (no agent name to fall back to)"` |
 | `spawn` and worker name already has a live pid | throw `"Worker '<as>' is already running in channel '<name>' (pid <N>)"` |
-| `spawn` and `--provider` not in REGISTRY | exit 1, stderr `"--provider must be one of: claude, codex"` |
+| `spawn` and `--provider` not in REGISTRY | exit 1, stderr `"--provider must be one of: claude, codex, antigravity"` |
 | `send` with none of `--stdin`/`--text-file`/`[text]` | throw (missing body) |
 | `send`/`spawn`/`wait`/`messages`/`kill`/`rm` with channel in both project and global scopes but no `--scope` | throw `"Channel '<name>' exists in global and project scopes. Use --scope global or --scope project."` before writing |
 | `post` against a `chat` channel | throw `"Channel '<name>' is type 'chat'. 'post' requires a forum channel."` |

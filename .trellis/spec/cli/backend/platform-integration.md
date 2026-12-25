@@ -75,7 +75,7 @@ When adding a new platform `{platform}`, update the following:
 Do **not** write a `configure{Platform}` — `fromTemplates` derives it, so the
 platform's file set is described exactly once and `trellis init` and `trellis
 update` cannot disagree about it. Copy `configurators/cursor.ts` (30 lines) or
-`configurators/antigravity.ts` (15 lines) as the shape.
+`configurators/antigravity.ts` (native plugin map) as the shape.
 
 Only three platforms spell both fields, each for a named residual: claude-code
 (the `--with-statusline` flag), codex (an intentionally empty `.codex/skills/`),
@@ -223,13 +223,13 @@ files.set(
 
 > Note: Kilo uses `resolveCommands()` + `resolveSkills()` to generate workflows and skills. No physical template files needed.
 
-**Workflows pattern** (Antigravity):
+**Native plugin pattern** (Antigravity):
 
-| Directory               | Contents                                         |
-| ----------------------- | ------------------------------------------------ |
-| (no template directory) | Antigravity derives from Codex skills at runtime |
+| Directory                     | Contents                                                                                      |
+| ----------------------------- | --------------------------------------------------------------------------------------------- |
+| `src/templates/antigravity/`  | `index.ts`, `plugin.json`, `hooks.json`, and Class-1 `agents/trellis-{implement,check,research}.md` |
 
-> Note: Antigravity has no physical template files. `collectAntigravityTemplates()` (`antigravity.ts:9-15`) is a single `collectBothTemplates()` call against `src/templates/common/` — commands become `.agent/workflows/{name}.md`, skills become `.agent/skills/trellis-{name}/SKILL.md`. **There is no coupling to Codex**; `.codex/skills/` holds only user content and deleting Trellis's Codex skill templates (2026-08-05) changed nothing here. The config dir is `.agent/workflows` with `.agent/skills` as an extra managed path. Workflows are triggered with `/workflow-name` slash commands.
+> Note: Antigravity (`agy`) uses the native plugin layout under `.agents/plugins/trellis/` plus the shared `.agents/skills/` root. `collectAntigravityTemplates()` writes neutral workflow/bundled skills to `.agents/skills/` (byte-identical with Codex/Gemini/Pi/Kimi/DSH), plugin-scoped command skills (`trellis-continue`, `trellis-finish-work`; `start` is filtered by `agentCapable && hasHooks`) to `.agents/plugins/trellis/skills/`, `plugin.json`, strict-protojson `hooks.json`, Class-1 `agents/*.md` (no pull-based prelude, no Claude-only `tools:` frontmatter), and all 5 shared hooks under `.agents/plugins/trellis/hooks/`. Legacy `.agent/workflows` and `.agent/skills` remain in `extraManagedPaths` (and `getConfiguredPlatforms()` / `pruneOrphanManifestKeys()` preserve legacy `.agent/workflows/` and `.agent/skills/trellis-` hash entries) so pre-plugin installs survive `trellis update` and clean up safely on `trellis uninstall`.
 
 **Copilot pattern** (prompts + hooks):
 
@@ -553,7 +553,7 @@ while debugging. Statuslines may shorten this to `[session]` to avoid noisy UI.
 | ---------------------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `src/templates/trellis/scripts/common/task_store.py` | `_SUBAGENT_CONFIG_DIRS` (tuple) | Add `.{configDir}/` if the new platform can spawn sub-agents (Class-1 hook-inject, Class-2 pull-based, or extension-backed) |
 
-This tuple is consulted by `cmd_create` to decide whether to seed `implement.jsonl` / `check.jsonl` for the new task. Agent-less platforms (Kilo, Antigravity, Devin) MUST be excluded — they don't consume jsonl.
+This tuple is consulted by `cmd_create` to decide whether to seed `implement.jsonl` / `check.jsonl` for the new task. Agent-less platforms (Kilo, Devin) MUST be excluded — they don't consume jsonl.
 
 Same root reason as `cli_adapter.py`: Python scripts run at user-project runtime and can't import from the TS `AI_TOOLS` registry, so they maintain their own parallel registry. When adding/removing sub-agent capability, update both in tandem.
 
@@ -1139,7 +1139,7 @@ These are now **automatically derived** from the registry:
 | Codex       | `$<skill-name>` / `/skills`                                            | Markdown (`SKILL.md`)                                         | `$finish-work`               |
 | Kiro        | `$<skill-name>` / `/skills`                                            | Markdown (`SKILL.md`)                                         | `$finish-work`               |
 | Qoder       | `/trellis-<name>` (commands) + `$<skill-name>` / `/skills` (workflows) | Markdown (`.md` with frontmatter + `SKILL.md`)                | `/trellis-finish-work`       |
-| Antigravity | `/<workflow-name>`                                                     | Markdown (`.md`)                                              | `/finish-work`               |
+| Antigravity | `/trellis-<name>` skills + plugin hooks                                | Markdown (`SKILL.md`) + `plugin.json` + `hooks.json`          | `/trellis-finish-work`       |
 | CodeBuddy   | `/trellis:xxx`                                                         | Markdown (`.md`)                                              | `/trellis:finish-work`       |
 | Copilot     | `/trellis:xxx`                                                         | Markdown (`.prompt.md`)                                       | `/trellis:finish-work`       |
 | Droid       | `/trellis:xxx`                                                         | Markdown (`.md`)                                              | `/trellis:finish-work`       |
@@ -1159,7 +1159,7 @@ When creating platform templates, ensure references match the platform's interac
 
 Commands emitted by `resolveCommands(ctx)` / `resolveAllAsSkills(ctx)` / `resolveAllAsSkillsNeutral(ctx)` in `src/configurators/shared.ts`:
 
-| Command       | `agentCapable && hasHooks` (13)                                                                                                                                                                                                                | `agentCapable && !hasHooks` (5)                                                                       | `!agentCapable` (3)                                  |
+| Command       | `agentCapable && hasHooks` (14)                                                                                                                                                                                                                | `agentCapable && !hasHooks` (5)                                                                       | `!agentCapable` (2)                                  |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
 | `start`       | ✔ filtered by the shared resolver — SessionStart-style hook injects opening context, user-facing `/start` would be redundant. Pi is the approved exception and re-adds `.pi/prompts/trellis-start.md` because `session_start` is notify-only. | ✅ emitted (skill and/or slash command per platform) — no hook fires, users need an invocable `start` | ✅ emitted — manual equivalent of session-start hook |
 | `continue`    | ✅ emitted                                                                                                                                                                                                                                    | ✅ emitted                                                                                            | ✅ emitted                                           |
@@ -1167,9 +1167,9 @@ Commands emitted by `resolveCommands(ctx)` / `resolveAllAsSkills(ctx)` / `resolv
 
 **Rule**: filter is by `ctx.agentCapable && ctx.hasHooks` — **both flags required** (changed in 0.6.4; the prior single-flag rule silently dropped `start` from Codex / ZCode / OpenCode / Reasonix). `agentCapable` alone is not a proxy for "has a session-start mechanism" because some agent-capable platforms ship without a SessionStart-equivalent hook and rely on user-invocable `start` instead.
 
-- `agentCapable && hasHooks` (13): `claude-code, cursor, kiro, gemini, qoder, codebuddy, copilot, droid, pi, zcode, trae, omp, snow`
+- `agentCapable && hasHooks` (14): `claude-code, cursor, kiro, gemini, antigravity, qoder, codebuddy, copilot, droid, pi, zcode, trae, omp, snow`
 - `agentCapable && !hasHooks` (5): `opencode, codex, reasonix, grok, kimi` — Codex has a UserPromptSubmit hook but no SessionStart; OpenCode has a `plugins/session-start.js` plugin but registry-`hasHooks` is reserved for the SessionStart-style hook protocol; Reasonix and Grok have neither; Kimi has hooks only in the user-level `~/.kimi-code/config.toml` (no project-level hook file Trellis may write).
-- `!agentCapable` (3): `kilo, antigravity, devin`
+- `!agentCapable` (2): `kilo, devin`
 
 These three groups are computed from `AI_TOOLS[id].templateContext`; if you change a flag, recount rather than editing one line.
 
@@ -1183,11 +1183,11 @@ Trellis sub-agents (implement / check / research) need task context (`prd.md` + 
 
 | Class                          | Mechanism                                                                                                                                                                                                      | Platforms                                                     |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| **Class-1** — Hook-inject      | Native hook or plugin fires at sub-agent start and injects context before the child runs, either by rewriting the spawn prompt or adding developer context                                                        | Claude Code, Cursor, OpenCode, Kiro, CodeBuddy, Codex, Factory Droid, ZCode, Snow CLI |
+| **Class-1** — Hook-inject      | Native hook or plugin fires at sub-agent start and injects context before the child runs, either by rewriting the spawn prompt or adding developer context                                                        | Claude Code, Cursor, OpenCode, Kiro, CodeBuddy, Codex, Factory Droid, ZCode, Snow CLI, Antigravity |
 | **Class-2** — Pull-based       | Platform lacks a Trellis-supported native sub-agent context injection hook; Trellis injects a "Required: Load Trellis Context First" prelude into each definition so the sub-agent reads context at startup     | Gemini CLI, Qoder, Copilot, Reasonix, Trae IDE, Grok Build, Kimi Code  |
 | **Class-3** — Extension-backed | Platform exposes hook-equivalent events and custom tools through a project-local TypeScript extension; Trellis owns the sub-agent tool and the context injection path                                          | Pi Agent, Oh My Pi                                           |
 
-### Class-1 — Hook-inject (9 platforms)
+### Class-1 — Hook-inject (10 platforms)
 
 Platform's native sub-agent-start hook delivers context before the child runs. Most platforms rewrite the spawn prompt; Codex emits developer context through `SubagentStart`. Trellis's `inject-subagent-context.py` (or the platform's own plugin/hook) reads `prd.md` + the JSONL-referenced spec files for that delivery.
 
@@ -2107,7 +2107,8 @@ The same rule applies to every other hook that's positioned as "repeated reminde
 | -------------------- | ---------------------------------------------------------------------------------------------------------- |
 | Cursor               | No context-injection field on `beforeSubmitPrompt` (row above)                                             |
 | Grok Build, Kimi Code | `hasHooks: false`. Grok 0.2.x was verified not to consume hook stdout `additionalContext`; both are class-2 pull-based |
-| Kilo, Antigravity, Devin | No hook surface and no sub-agents; they get commands + skills only                                     |
+| Antigravity     | `PreInvocation`                                                                                       | `.agents/plugins/trellis/hooks.json`                                                                               | Shared `inject-workflow-state.py` emitting strict protojson `injectSteps.systemMessage.systemMessage` when `invocationNum == 0` in the main session (skips subagents via `rootConversationId != conversationId`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Kilo, Devin     | No hook surface and no sub-agents; they get commands + skills only                                     |
 | Reasonix             | Skill-only, no hook surface                                                                                |
 
 ### CWD Robustness
@@ -2364,7 +2365,7 @@ Note this is *only* about `{{…}}` placeholders. The separate `python3` → `py
 | PR                            | Platform         | Pattern                                        | Notes                                                                                          |
 | ----------------------------- | ---------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | feat/gemini branch            | Gemini CLI       | Agents + shared hooks                          | First non-Markdown command format (TOML settings)                                              |
-| main                          | Antigravity      | Workflows + skills from `common/`              | No physical template dir — one `collectBothTemplates()` call; no Codex coupling                |
+| main                          | Antigravity      | Native plugin + shared `.agents/skills/`       | `.agents/plugins/trellis/` (`plugin.json`, `hooks.json`, Class-1 `agents/*.md`, plugin-scoped command skills, 5 shared hooks); legacy `.agent/` back-compat preserved |
 | #71                           | Qoder            | Skills (like Codex/Kiro)                       | Skills with YAML frontmatter; Trae was dropped (IDE-only, no deterministic invocation trigger) |
 | feat/v0.5.0-beta              | All platforms (13 at the time; 21 today) | Unified template architecture | Common templates + shared hooks + `createTemplateReader()` factory                    |
 | `04-21-bootstrap-onboard-gap` | n/a              | Three-branch init dispatch + joiner onboarding | `.developer` file as per-checkout signal; documents the `handleReinit` two-point wiring        |

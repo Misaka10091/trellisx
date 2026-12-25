@@ -102,10 +102,11 @@ Both regexes MUST use the `\1` backreference variant — `[workflow-state:([A-Za
    schema validator will reject the payload. The shared hook detects the
    platform via `_detect_platform()` and emits the matching value:
 
-   | Detected platform | `hookEventName` value |
+   | Detected platform | Output envelope / `hookEventName` value |
    |---|---|
-   | gemini | `BeforeAgent` |
-   | all others (claude, cursor, codex, qoder, codebuddy, droid, copilot, kiro) | `UserPromptSubmit` |
+   | gemini | `hookSpecificOutput.hookEventName = "BeforeAgent"` |
+   | antigravity | strict protojson `{"injectSteps": [{"systemMessage": {"systemMessage": "..."}}]}` (`PreInvocation`, `invocationNum == 0`, main session only; skips subagents where `rootConversationId != conversationId` and returns `{}`) |
+   | all others (claude, cursor, codex, qoder, codebuddy, droid, copilot, kiro) | `hookSpecificOutput.hookEventName = "UserPromptSubmit"` |
 
    When adding a new hook-capable platform whose per-turn event name is not
    `UserPromptSubmit`, extend `_detect_platform()` and the `hook_event_name`
@@ -337,7 +338,7 @@ change required.
 
 The `[workflow-state:STATUS]` blocks are not the only runtime-sensitive
 content in `workflow.md`. Phase headings, step headings, and platform marker
-blocks such as `[codex-inline, Kilo, Antigravity, Devin]` are parsed by
+blocks such as `[codex-inline, Kilo, Devin]` are parsed by
 `workflow_phase.py` / `get_context.py` when step-specific instructions are
 loaded.
 
@@ -455,10 +456,10 @@ rely on categorical breadcrumb invisibility inside sub-agents.
 | `inject-subagent-context` (`implement.jsonl`/`check.jsonl` + task artifact injection) | ❌ | ✅ | ❌ | ❌ |
 | Pull-based prelude (`shared.ts:buildPullBasedPrelude`) | N/A | N/A | ✅ | fallback |
 
-Hook-inject platforms: claude, cursor, codebuddy, droid, kiro (`agentSpawn`), opencode (JS plugin).
+Hook-inject platforms: claude, cursor, codebuddy, droid, kiro (`agentSpawn`), opencode (JS plugin), antigravity (strict protojson `PreToolUse` `invoke_subagent` `overwrite.Prompt`).
 Pull-prelude platforms: codex, gemini, qoder, copilot.
 Extension-backed platforms: pi.
-Hookless: kilo, antigravity, devin.
+Hookless: kilo, devin.
 
 **Implication**: sub-agent-required guidance must still be propagated through
 `inject-subagent-context` for hook-inject platforms, `buildPullBasedPrelude` for

@@ -13,7 +13,7 @@ This page lists common Trellis file locations in a user project by platform. Whe
 | Kilo | `--kilo` | `.kilocode/` | `.kilocode/skills/` | Usually none | `.kilocode/workflows/` |
 | Kiro | `--kiro` | `.kiro/` | `.kiro/skills/` | `.kiro/agents/` | `.kiro/hooks/` |
 | Gemini CLI | `--gemini` | `.gemini/` | `.agents/skills/` | `.gemini/agents/` | `.gemini/settings.json` + `.gemini/hooks/` |
-| Antigravity | `--antigravity` | `.agent/` | `.agent/skills/` | Usually none | `.agent/workflows/` |
+| Antigravity | `--antigravity` | `.agents/plugins/trellis/` | `.agents/skills/` (shared) + `.agents/plugins/trellis/skills/` | `.agents/plugins/trellis/agents/` | `.agents/plugins/trellis/hooks/` + `.agents/plugins/trellis/hooks.json` (`plugin.json` manifest; class-1 hook-inject) |
 | Devin | `--devin` | `.devin/` | `.devin/skills/` | Usually none | `.devin/workflows/` |
 | Qoder | `--qoder` | `.qoder/` | `.qoder/skills/` | `.qoder/agents/` | `.qoder/hooks/` + `.qoder/settings.json` |
 | CodeBuddy | `--codebuddy` | `.codebuddy/` | `.codebuddy/skills/` | `.codebuddy/agents/` | `.codebuddy/hooks/` + `.codebuddy/settings.json` |
@@ -52,6 +52,7 @@ These platforms usually have `trellis-research`, `trellis-implement`, and `trell
 - Kimi Code (delivered as skills under `.kimi-code/skills/`; dispatched to the built-in `coder`, including research because it must persist files)
 - Snow CLI (`.snow/agents/`; auto-discovered project agents + class-1 hooks)
 - DeepSeek Harness (role prompts delivered as `.dsh/skills/trellis-agent-*/SKILL.md`; dispatched through the continuable `subagent` tool)
+- Antigravity (`.agents/plugins/trellis/agents/`; class-1 plugin hooks via `invoke_subagent`)
 
 When changing implementation/check/research behavior, look for the corresponding platform agent files first.
 
@@ -68,14 +69,13 @@ When changing sub-agent dispatch behavior on these platforms, edit the extension
 These platforms rely more on workflows/skills to guide the main session:
 
 - Kilo
-- Antigravity
 - Devin
 
 When changing behavior, inspect workflows and skills first. Do not assume Trellis sub-agents exist.
 
 ### Shared `.agents/skills/`
 
-Codex, Gemini CLI, Pi Agent, Kimi Code, and DeepSeek Harness write the shared `.agents/skills/` layer. Some tools that support agentskills.io can also read this directory. If the user wants multiple compatible tools to share one skill, consider `.agents/skills/` first, but do not assume every platform reads it. ZCode keeps Trellis-managed skills under `.zcode/skills/`.
+Codex, Gemini CLI, Antigravity, Pi Agent, Kimi Code, and DeepSeek Harness write the shared `.agents/skills/` layer. Some tools that support agentskills.io can also read this directory. If the user wants multiple compatible tools to share one skill, consider `.agents/skills/` first, but do not assume every platform reads it. ZCode keeps Trellis-managed skills under `.zcode/skills/`.
 
 ## Decision Rules When Modifying Platform Files
 
