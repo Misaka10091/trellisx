@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/cli/backend/platform-integration.md", "reason": "Verify platform registration, back-compat detection, and active_task provenance"}
+{"file": ".trellis/spec/cli/backend/configurator-shared.md", "reason": "Verify template map parity, neutral .agents/skills rendering, and shared hooks wiring"}
+{"file": ".trellis/spec/cli/backend/workflow-state-contract.md", "reason": "Verify Antigravity PreInvocation protojson output, subagent/turn guards, workflow markers"}
+{"file": ".trellis/spec/cli/backend/spec-injection.md", "reason": "Verify Antigravity PreToolUse spec injection protojson deny-once flow"}

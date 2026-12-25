@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/cli/backend/platform-integration.md", "reason": "Platform registry, configurator layout, shared .agents/skills/ neutral rule, active_task env provenance"}
+{"file": ".trellis/spec/cli/backend/configurator-shared.md", "reason": "Template map single-source contract, resolveSkillsNeutral, collectSharedHooks"}
+{"file": ".trellis/spec/cli/backend/workflow-state-contract.md", "reason": "Per-turn breadcrumb hook contract and workflow.md platform markers"}
+{"file": ".trellis/spec/cli/backend/spec-injection.md", "reason": "Path-scoped spec injection hook contract and platform matrix"}
