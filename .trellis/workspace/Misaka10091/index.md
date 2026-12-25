@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 1
-- **Last Active**: 2026-12-20
+- **Total Sessions**: 2
+- **Last Active**: 2026-12-25
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~15 | Active |
+| `journal-1.md` | ~41 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 2 | 2026-12-25 | Modernize Antigravity (agy) platform support | `522702e`, `4c9e6ad`, `bc40e90`, `efbc4f1` | `main` |
 | 1 | 2026-12-20 | Rename to trellisx/tlx, extract HostAdapter, split kettu-plugin | - | `-` |
 <!-- @@@/auto:session-history -->
 
