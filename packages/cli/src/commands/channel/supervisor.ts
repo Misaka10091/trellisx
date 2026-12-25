@@ -230,7 +230,10 @@ export async function runSupervisor(
 
   const logPath = workerFile(channelName, workerName, "log", project);
   const log = fs.createWriteStream(logPath);
-  const resolvedProvider = resolveProviderPath(adapter.provider, config.cwd);
+  const resolvedProvider = resolveProviderPath(
+    adapter.binary ?? adapter.provider,
+    config.cwd,
+  );
   const resolvedProviderDisplay = [
     resolvedProvider.command,
     ...resolvedProvider.prefixArgs,

@@ -20,6 +20,14 @@ import type { ChildProcessByStdio } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
 
 import {
+  buildAntigravityArgs,
+  createAntigravityCtx,
+  encodeAntigravityInterruptMessage,
+  encodeAntigravityUserMessage,
+  parseAntigravityLine,
+  type AntigravityCtx,
+} from "./antigravity.js";
+import {
   buildClaudeArgs,
   encodeClaudeInterruptMessage,
   encodeClaudeUserMessage,
@@ -66,8 +74,18 @@ export interface SupervisorView {
 }
 
 export interface WorkerAdapter<Ctx = AdapterCtx> {
-  /** Display + binary name. */
+  /** Provider identifier (also used as default binary name when `binary` is omitted). */
   readonly provider: Provider;
+  /** Optional CLI binary name when it differs from `provider` (e.g. antigravity → `agy`). */
+  readonly binary?: string;
+  /**
+   * Whether the provider supports interrupting an active turn in place.
+   * Defaults to `true` when omitted (claude/codex). Adapters without a
+   * native cancel frame (e.g. antigravity) set this to `false` so the
+   * supervisor queues interrupts until the active turn finishes instead
+   * of prematurely aborting and misattributing the old turn's `result`.
+   */
+  readonly supportsInterrupt?: boolean;
   /** Build the CLI args used to spawn the worker process. */
   buildArgs(view: SupervisorView): string[];
   /** Fresh per-worker context (e.g. JSON-RPC pending map). */
@@ -185,6 +203,39 @@ const codexAdapter: WorkerAdapter<CodexCtx> = {
   },
 };
 
+/** Antigravity (`agy`) adapter — bidirectional stream-json over stdio. */
+const antigravityAdapter: WorkerAdapter<AntigravityCtx> = {
+  provider: "antigravity",
+  binary: "agy",
+  supportsInterrupt: false,
+  buildArgs(view) {
+    return buildAntigravityArgs({
+      resumeSessionId: view.resume,
+      model: view.model,
+    });
+  },
+  createCtx() {
+    return createAntigravityCtx();
+  },
+  async handshake({ ctx, view }) {
+    if (!view.resume && view.systemPrompt.trim()) {
+      ctx.pendingSystemPrompt = view.systemPrompt.trim();
+    }
+  },
+  isReady() {
+    return true;
+  },
+  parseLine(line, ctx) {
+    return parseAntigravityLine(line, ctx);
+  },
+  encodeUserMessage(text, ctx) {
+    return encodeAntigravityUserMessage(text, ctx);
+  },
+  encodeInterruptMessage(text, ctx) {
+    return encodeAntigravityInterruptMessage(text, ctx);
+  },
+};
+
 /**
  * Single source of truth for known providers. Adding a new adapter:
  *   1. write `adapters/<name>.ts`
@@ -194,6 +245,7 @@ const codexAdapter: WorkerAdapter<CodexCtx> = {
 const REGISTRY = {
   claude: claudeAdapter,
   codex: codexAdapter,
+  antigravity: antigravityAdapter,
 } as const;
 
 export type Provider = keyof typeof REGISTRY;
@@ -204,7 +256,7 @@ export function listProviders(): Provider[] {
 }
 
 export function isProvider(value: string): value is Provider {
-  return value in REGISTRY;
+  return Object.hasOwn(REGISTRY, value);
 }
 
 export function getAdapter(provider: Provider): WorkerAdapter<AdapterCtx> {

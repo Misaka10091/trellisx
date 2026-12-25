@@ -93,32 +93,51 @@ export async function runInboxWatcher(args: InboxWatcherArgs): Promise<void> {
       }
     }
 
+    const supportsInterrupt = adapter.supportsInterrupt !== false;
+
     if (!isInterrupt) {
       await waitForActiveTurnToFinish(args.turnTracker, signal);
       if (signal.aborted) return;
     }
 
     if (isInterrupt) {
-      const aborted = args.turnTracker?.abortCurrent();
-      if (aborted) {
+      const active = args.turnTracker?.current();
+      if (!supportsInterrupt) {
         await appendEvent(channelName, {
-          kind: "turn_finished",
+          kind: "interrupted",
           by: workerName,
           worker: workerName,
-          inputSeq: aborted.inputSeq,
-          turnId: aborted.turnId,
-          outcome: "aborted",
+          ...(active?.turnId ? { turnId: active.turnId } : {}),
+          reason: "user",
+          method: "none",
+          outcome: active ? "queued" : "no-active-turn",
+        });
+        if (active) {
+          await waitForActiveTurnToFinish(args.turnTracker, signal);
+          if (signal.aborted) return;
+        }
+      } else {
+        const aborted = args.turnTracker?.abortCurrent();
+        if (aborted) {
+          await appendEvent(channelName, {
+            kind: "turn_finished",
+            by: workerName,
+            worker: workerName,
+            inputSeq: aborted.inputSeq,
+            turnId: aborted.turnId,
+            outcome: "aborted",
+          });
+        }
+        await appendEvent(channelName, {
+          kind: "interrupted",
+          by: workerName,
+          worker: workerName,
+          ...(aborted?.turnId ? { turnId: aborted.turnId } : {}),
+          reason: "user",
+          method: "stdin",
+          outcome: aborted ? "interrupted" : "no-active-turn",
         });
       }
-      await appendEvent(channelName, {
-        kind: "interrupted",
-        by: workerName,
-        worker: workerName,
-        ...(aborted?.turnId ? { turnId: aborted.turnId } : {}),
-        reason: "user",
-        method: "stdin",
-        outcome: aborted ? "interrupted" : "no-active-turn",
-      });
     }
     let turn = args.turnTracker?.begin(ev.seq);
     try {
