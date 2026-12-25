@@ -29,13 +29,7 @@ const OPEN_BRACE = 0x7b; // '{'
  * Lines whose first byte is not `{` are blanks / log preambles / partial writes
  * and are skipped before paying the `JSON.parse` cost.
  */
-export function readJsonl<T>(file: string, onLine: (obj: T) => unknown): void {
-  let fd: number;
-  try {
-    fd = fs.openSync(file, "r");
-  } catch {
-    return;
-  }
+function readJsonlFromFd<T>(fd: number, onLine: (obj: T) => unknown): void {
   const buf = Buffer.alloc(CHUNK);
   let leftover = "";
   try {
@@ -82,6 +76,25 @@ export function readJsonl<T>(file: string, onLine: (obj: T) => unknown): void {
   } finally {
     fs.closeSync(fd);
   }
+}
+
+export function readJsonl<T>(file: string, onLine: (obj: T) => unknown): void {
+  let fd: number;
+  try {
+    fd = fs.openSync(file, "r");
+  } catch {
+    return;
+  }
+  readJsonlFromFd(fd, onLine);
+}
+
+/** Like {@link readJsonl}, but propagates `fs.openSync` errors to the caller. */
+export function readJsonlStrict<T>(
+  file: string,
+  onLine: (obj: T) => unknown,
+): void {
+  const fd = fs.openSync(file, "r");
+  readJsonlFromFd(fd, onLine);
 }
 
 /** Read just the first parseable JSONL object (stops after one line). */

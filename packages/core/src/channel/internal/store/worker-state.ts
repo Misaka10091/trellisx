@@ -202,6 +202,15 @@ export function reduceWorkerRegistry(
         break;
       }
       case "interrupted": {
+        const outcome = strField(ev, "outcome");
+        if (
+          outcome === "queued" ||
+          outcome === "unsupported" ||
+          outcome === "failed"
+        ) {
+          // Interrupt did not abort the in-flight turn.
+          break;
+        }
         // An interrupt aborts the active turn.
         w.activity = "idle";
         delete w.activeTurnId;

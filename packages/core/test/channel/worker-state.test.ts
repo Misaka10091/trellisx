@@ -177,6 +177,55 @@ describe("reduceWorkerRegistry", () => {
     ]);
     expect(reg.workers[0].activity).toBe("idle");
     expect(reg.workers[0].activeTurnId).toBeUndefined();
+
+    reset();
+    const aborted = reduceWorkerRegistry([
+      ev("spawned", { as: "w" }),
+      ev("turn_started", { by: "w", worker: "w", inputSeq: 0, turnId: "t1" }),
+      ev("interrupted", {
+        by: "main",
+        worker: "w",
+        method: "provider",
+        outcome: "aborted",
+      }),
+    ]);
+    expect(aborted.workers[0].activity).toBe("idle");
+    expect(aborted.workers[0].activeTurnId).toBeUndefined();
+    expect(aborted.workers[0].activeTurnStartedAt).toBeUndefined();
+    expect(aborted.workers[0].idleSince).toBe("2026-05-14T00:00:03.000Z");
+
+    reset();
+    const noOutcome = reduceWorkerRegistry([
+      ev("spawned", { as: "w" }),
+      ev("turn_started", { by: "w", worker: "w", inputSeq: 0, turnId: "t1" }),
+      ev("interrupted", { by: "main", worker: "w", method: "provider" }),
+    ]);
+    expect(noOutcome.workers[0].activity).toBe("idle");
+    expect(noOutcome.workers[0].activeTurnId).toBeUndefined();
+    expect(noOutcome.workers[0].idleSince).toBe("2026-05-14T00:00:03.000Z");
+  });
+
+  it("interrupted with queued, unsupported, or failed outcome keeps active turn running", () => {
+    for (const outcome of ["queued", "unsupported", "failed"] as const) {
+      reset();
+      const reg = reduceWorkerRegistry([
+        ev("spawned", { as: "w" }), // seq 1
+        ev("turn_started", { by: "w", worker: "w", inputSeq: 0, turnId: "t1" }), // seq 2
+        ev("interrupted", {
+          by: "main",
+          worker: "w",
+          method: "none",
+          outcome,
+          turnId: "t1",
+        }), // seq 3
+      ]);
+      expect(reg.workers[0]).toMatchObject({
+        activity: "mid-turn",
+        activeTurnId: "t1",
+        activeTurnStartedAt: "2026-05-14T00:00:02.000Z",
+      });
+      expect(reg.workers[0].idleSince).toBeUndefined();
+    }
   });
 
   it("derives pendingMessageCount from durable events only", () => {

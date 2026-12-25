@@ -162,6 +162,48 @@ function readPiSettingsSessionDir(settingsFile: string): string | undefined {
   }
 }
 
+/** Antigravity (`agy`) default brain directories under user home. Each entry
+ * stores `<conversation_id>/.system_generated/logs/transcript.jsonl` (with
+ * `transcript_full.jsonl` as fallback). */
+export const ANTIGRAVITY_BRAIN_DIRS: readonly string[] = [
+  path.join(HOME, ".gemini", "antigravity-cli", "brain"),
+  path.join(HOME, ".gemini", "antigravity", "brain"),
+  path.join(HOME, ".gemini", "antigravity-ide", "brain"),
+];
+
+/**
+ * Resolve Antigravity session roots.
+ *
+ * When `TRELLIS_MEM_ANTIGRAVITY_DIRS` (primary) or `ANTIGRAVITY_MEM_DIRS`
+ * (fallback alias) is defined (even if empty/whitespace), it overrides the
+ * defaults using `path.delimiter`-separated directories (each may be a
+ * `brain/` directory or a parent product root containing `brain/`). Read per
+ * call so tests can stay completely hermetic without reading `~/.gemini/`.
+ */
+export function antigravityBrainDirs(): string[] {
+  const override =
+    process.env.TRELLIS_MEM_ANTIGRAVITY_DIRS ??
+    process.env.ANTIGRAVITY_MEM_DIRS;
+  const rawList =
+    override !== undefined
+      ? override
+          .split(path.delimiter)
+          .map((entry) => entry.trim())
+          .filter(Boolean)
+          .map(expandHome)
+      : ANTIGRAVITY_BRAIN_DIRS;
+
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const dir of rawList) {
+    const normalized = path.resolve(dir);
+    if (seen.has(normalized)) continue;
+    seen.add(normalized);
+    out.push(normalized);
+  }
+  return out;
+}
+
 /** Claude sanitizes a cwd into its on-disk project dir name by replacing
  * every path separator (`/` and Windows `\`), drive colon (`:`), `_`, and `.`
  * with `-`. Confirmed empirically against `~/.claude/projects/`:
